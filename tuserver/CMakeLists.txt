@@ -18,7 +18,7 @@ endif()
 install(TARGETS tuctl_client RUNTIME DESTINATION bin)
 
 if(NOT WIN32)
-  add_executable(tuctl_server tuctl_server.c ratelimiter.c common.c)
+  add_executable(tuctl_server tuctl_server.c command_runner.c ratelimiter.c common.c)
   target_link_libraries(tuctl_server PRIVATE common pthread)
   if(USE_TUCRYPTO)
     target_link_libraries(tuctl_server PRIVATE tucrypto)
