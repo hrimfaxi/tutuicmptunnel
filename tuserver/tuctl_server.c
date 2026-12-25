@@ -416,7 +416,7 @@ int main(int argc, char **argv) {
       char abuf[128];
       if (addr_to_str(&cli, abuf, sizeof(abuf)) == 0) {
         log_info("command from %s (%llu bytes)", abuf, pt_len);
-        log_info("  %.*s", (int) pt_len, pt);
+        log_debug("  %.*s", (int) pt_len, pt);
       }
     }
 
