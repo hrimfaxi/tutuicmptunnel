@@ -670,6 +670,35 @@ static int print_server_add_usage(int argc, char **argv) {
   return 0;
 }
 
+static bool user_info_data_changed(const struct user_info *old_info, const struct user_info *new_info) {
+  return memcmp(&old_info->address, &new_info->address, sizeof(old_info->address)) != 0 ||
+         old_info->dport != new_info->dport;
+}
+
+static int purge_sessions_for_uid(uint8_t uid) {
+  int session_map_fd = bpf_obj_get(SESSION_MAP_PATH);
+  int err            = 0;
+
+  if (session_map_fd < 0) {
+    log_warn("failed to open session map for uid %u cleanup: %s", uid, strerror(errno));
+    return -errno;
+  }
+
+  BPF_MAP_FOREACH(session_map_fd, struct session_key, struct session_value, key, value, {
+    if (value.uid == uid) {
+      int derr = bpf_map_delete_elem(session_map_fd, &key);
+      if (derr && derr != -ENOENT) {
+        log_warn("failed to delete stale session: %s", strerror(-derr));
+        if (!err)
+          err = derr;
+      }
+    }
+  });
+
+  close(session_map_fd);
+  return err;
+}
+
 int cmd_server_add(int argc, char **argv) {
   uint8_t     uid         = 0;
   const char *address     = NULL;
@@ -762,7 +791,16 @@ int cmd_server_add(int argc, char **argv) {
     snprintf((char *) user.comment, sizeof(user.comment), "%s", comment);
   }
 
+  struct user_info old_user;
+  bool             had_old = bpf_map_lookup_elem(user_map_fd, &uid, &old_user) == 0;
+
   err = try2(bpf_map_update_elem(user_map_fd, &uid, &user, 0), _("update user map: %s"), strret);
+
+  if (had_old && user_info_data_changed(&old_user, &user)) {
+    int purge_err = purge_sessions_for_uid(uid);
+    if (purge_err < 0)
+      log_warn("failed to purge sessions for uid %u: %s", uid, strerror(-purge_err));
+  }
 
   {
     char  ipstr[INET6_ADDRSTRLEN];
@@ -850,6 +888,12 @@ int cmd_server_del(int argc, char **argv) {
   user_map_fd = try2(bpf_obj_get(USER_MAP_PATH), _("bpf_obj_get: %s: %s"), USER_MAP_PATH, strret);
   try2(bpf_map_lookup_elem(user_map_fd, &uid, &user), _("bpf_map_lookup_elem user_map uid: %u: %s"), uid, strret);
   err = try2(bpf_map_delete_elem(user_map_fd, &uid), _("bpf_map_delete_elem user_map: %s"), strret);
+
+  {
+    int purge_err = purge_sessions_for_uid(uid);
+    if (purge_err < 0)
+      log_warn("failed to purge sessions for uid %u: %s", uid, strerror(-purge_err));
+  }
 
   char *uidstr = NULL;
   try2(uid2string(uid, &uidstr, 0), "uid2string: %s", strret);
