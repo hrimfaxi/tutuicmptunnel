@@ -78,7 +78,6 @@ typedef struct Argon2_instance_t {
   uint32_t        segment_length;
   uint32_t        lane_length;
   uint32_t        lanes;
-  uint32_t        threads;
   argon2_type     type;
   int             print_internals; /* whether to print the memory blocks */
   argon2_context *context_ptr;     /* points back to original context */
@@ -94,12 +93,6 @@ typedef struct Argon2_position_t {
   uint8_t  slice;
   uint32_t index;
 } argon2_position_t;
-
-/*Struct that holds the inputs for thread handling FillSegment*/
-typedef struct Argon2_thread_data {
-  argon2_instance_t *instance_ptr;
-  argon2_position_t  pos;
-} argon2_thread_data;
 
 /*************************Argon2 core functions********************************/
 

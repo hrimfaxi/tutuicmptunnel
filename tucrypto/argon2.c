@@ -69,12 +69,7 @@ int argon2_ctx(argon2_context *context, argon2_type type) {
   instance.segment_length = segment_length;
   instance.lane_length    = segment_length * ARGON2_SYNC_POINTS;
   instance.lanes          = context->lanes;
-  instance.threads        = context->threads;
   instance.type           = type;
-
-  if (instance.threads > instance.lanes) {
-    instance.threads = instance.lanes;
-  }
 
   /* 3. Initialization: Hashing inputs, allocating memory, filling first
    * blocks
