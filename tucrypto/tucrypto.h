@@ -1,5 +1,6 @@
 #pragma once
 
+#include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -8,10 +9,10 @@
 #ifdef USE_TUCRYPTO
 #include "../tucrypto/argon2.h"
 
-int      tucrypto_randombytes_buf(void *buf, const size_t nbytes);
-void     tucrypto_memzero(void *ptr, size_t nbytes);
-uint32_t tucrypto_randombytes_uniform(uint32_t upper_bound);
-int      tucrypto_memcmp(const void *const b1_, const void *const b2_, size_t len);
+int  tucrypto_randombytes_buf(void *buf, const size_t nbytes);
+void tucrypto_memzero(void *ptr, size_t nbytes);
+int  tucrypto_randombytes_uniform(uint32_t upper_bound, uint32_t *out);
+int  tucrypto_memcmp(const void *const b1_, const void *const b2_, size_t len);
 #elif defined USE_SODIUM
 #include "sodium.h"
 
@@ -20,9 +21,15 @@ static inline int tucrypto_randombytes_buf(void *buf, const size_t nbytes) {
   return 0;
 }
 
-#define tucrypto_memzero             sodium_memzero
-#define tucrypto_randombytes_uniform randombytes_uniform
-#define tucrypto_memcmp              sodium_memcmp
+static inline int tucrypto_randombytes_uniform(uint32_t upper_bound, uint32_t *out) {
+  if (!out)
+    return -EINVAL;
+  *out = randombytes_uniform(upper_bound);
+  return 0;
+}
+
+#define tucrypto_memzero sodium_memzero
+#define tucrypto_memcmp  sodium_memcmp
 #else
 #error Invalid configuration
 #endif

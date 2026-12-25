@@ -32,33 +32,32 @@ static inline int random_u32(uint32_t *out) {
   return get_random_bytes(out, sizeof(*out));
 }
 
-// 返回 [0, upper_bound) 的均匀随机数；upper_bound 必须 > 0
-// 语义对齐 libsodium: 若 upper_bound==0 通常返回 0（未定义）。这里做保护。
-uint32_t tucrypto_randombytes_uniform(uint32_t upper_bound) {
-  if (upper_bound <= 1)
-    return 0; // 0或1都只会返回0
+// 返回 [0, upper_bound) 的均匀随机数。
+// 成功返回 0 并写入 *out；RNG 失败返回负 errno。
+int tucrypto_randombytes_uniform(uint32_t upper_bound, uint32_t *out) {
+  if (!out)
+    return -EINVAL;
 
-  // 计算可接受阈值：最大 32bit 值中不产生偏差的上界
-  // limit = floor((2^32 / upper_bound)) * upper_bound - 1
+  if (upper_bound <= 1) {
+    *out = 0; // 0 或 1 都只能得到 0
+    return 0;
+  }
+
+  // 拒绝采样：接受区间 [threshold, 2^32-1]，其长度为 upper_bound 的整数倍，
+  // 其中 threshold = 2^32 mod upper_bound。低于 threshold 的 r 会引入模偏差。
   const uint32_t threshold = (-upper_bound) % upper_bound;
-  // 解释：-upper_bound 在无符号溢出中等于 2^32 - upper_bound，
-  // 再对 upper_bound 取模得到 (2^32 % upper_bound)，
-  // 等价于 2^32 - ((2^32 / upper_bound) * upper_bound)。
-  // 这是 libsodium/NaCl 常用技巧。
 
-  while (1) {
+  for (;;) {
     uint32_t r;
-    if (random_u32(&r) < 0) {
-      // 获取随机失败时退化为模运算（或返回错误；这里简单返回 0）
-      return 0;
-    }
+    int      err = random_u32(&r);
+    if (err < 0)
+      return err;
     if (r >= threshold) {
-      return r % upper_bound;
+      *out = r % upper_bound;
+      return 0;
     }
     // 否则丢弃并重试
   }
-
-  return 0;
 }
 
 /* Constant-time comparison: scan every byte without early exit so tag checks

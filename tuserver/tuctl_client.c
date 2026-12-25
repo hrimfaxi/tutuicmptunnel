@@ -196,8 +196,10 @@ int main(int argc, char **argv) {
 
   uint16_t retries = 0;
 retry:;
-  uint8_t pad[256];
-  size_t  pad_len = tucrypto_randombytes_uniform(256);
+  uint8_t  pad[256];
+  uint32_t pad_u32 = 0;
+  try2(tucrypto_randombytes_uniform(256, &pad_u32), "random padding: %ld", _ret);
+  size_t pad_len = pad_u32;
   memset(pad, '#', pad_len);
 
   size_t cmd_len = (size_t) try2(scnprintf(cmd, sizeof(cmd), "%s", a.script), "scnprintf: %ld", _ret);

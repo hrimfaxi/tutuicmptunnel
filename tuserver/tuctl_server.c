@@ -445,7 +445,13 @@ int main(int argc, char **argv) {
       {
         size_t padding_len;
         if (resp_len < sizeof(resp) - 2) {
-          padding_len = tucrypto_randombytes_uniform(256);
+          uint32_t pad_u32 = 0;
+          int      rng_err = tucrypto_randombytes_uniform(256, &pad_u32);
+          if (rng_err < 0) {
+            log_error("failed to generate response padding: %s", strerror(-rng_err));
+            continue;
+          }
+          padding_len = pad_u32;
           if (resp_len + padding_len >= sizeof(resp)) {
             padding_len = sizeof(resp) - resp_len - 1;
           }
