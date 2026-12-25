@@ -21,7 +21,8 @@ int addr_to_str(const struct sockaddr_storage *addr, char *out, size_t len) {
                          (addr->ss_family == AF_INET) ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6), hbuf,
                          sizeof(hbuf), sbuf, sizeof(sbuf), NI_NUMERICHOST | NI_NUMERICSERV),
              "getnameinfo: %s", gai_strerror(_ret));
-  err = try2(scnprintf(out, len, "[%s]:%s", hbuf, sbuf));
+  (void) scnprintf(out, len, "[%s]:%s", hbuf, sbuf);
+  err = 0;
 
 err_cleanup:
   return err;

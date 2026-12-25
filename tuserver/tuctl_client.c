@@ -14,6 +14,14 @@
 
 #define DEFAULT_SERVER "127.0.0.1"
 
+static void close_socket(int sock) {
+#ifdef _WIN32
+  closesocket((SOCKET) sock);
+#else
+  close(sock);
+#endif
+}
+
 typedef struct {
   char    *script;
   char    *psk;
@@ -231,7 +239,7 @@ retry:;
       if (retries++ < a.max_retries) {
         sleep_ms(100);
         log_info("performing retries: %u / %u", retries, a.max_retries);
-        close(sock);
+        close_socket(sock);
         sock = -1;
         goto retry;
       }
@@ -269,7 +277,7 @@ retry:;
 
 err_cleanup:
   if (sock >= 0)
-    close(sock);
+    close_socket(sock);
   free_args(&a);
   if (rwin_inited)
     replay_window_free(&rwin);

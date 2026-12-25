@@ -17,6 +17,7 @@
 #include "common.h"
 #include "list.h"
 #include "log.h"
+#include "sudo.h"
 #include "try.h"
 #include "tuparser.h"
 
@@ -228,7 +229,7 @@ static int execute_command(char *resp_buf, size_t *resp_len_out, size_t resp_buf
   size_t                     argc       = 0;
   bool                       fa_ready   = false;
   bool                       attr_ready = false;
-  bool                       sudo       = sudo_enabled();
+  bool                       sudo       = tuctl_should_use_sudo(sudo_enabled(), geteuid());
   const char                *tuctl_prog = "tuctl";
 
   if (detect_ktuctl()) {
