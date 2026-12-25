@@ -19,8 +19,9 @@ static inline void explicit_bzero(void *p, size_t n) {
 }
 #endif
 
-void tucrypto_randombytes_buf(void *buf, const size_t nbytes) {
-  get_random_bytes(buf, nbytes);
+int tucrypto_randombytes_buf(void *buf, const size_t nbytes) {
+  int ret = get_random_bytes(buf, nbytes);
+  return ret < 0 ? ret : 0;
 }
 
 void tucrypto_memzero(void *const pnt, const size_t len) {

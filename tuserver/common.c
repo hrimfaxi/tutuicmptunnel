@@ -166,10 +166,10 @@ int encrypt_and_send_packet(int sock, const struct sockaddr *cli, socklen_t clen
   uint8_t *nonce = ts_b + TS_LEN;
   uint8_t *ct    = nonce + NONCE_LEN;
 
-  tucrypto_randombytes_buf(salt, SALT_LEN);
+  try2(tucrypto_randombytes_buf(salt, SALT_LEN), "random salt failed: %ld", _ret);
   uint64_t ts_resp = htobe64((uint64_t) ts);
   memcpy(ts_b, &ts_resp, TS_LEN);
-  tucrypto_randombytes_buf(nonce, NONCE_LEN);
+  try2(tucrypto_randombytes_buf(nonce, NONCE_LEN), "random nonce failed: %ld", _ret);
 
   try2(psk2key(psk, salt, key), "derive key failed: %ld", _ret);
 #ifdef USE_TUCRYPTO

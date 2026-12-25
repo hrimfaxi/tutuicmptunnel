@@ -8,14 +8,18 @@
 #ifdef USE_TUCRYPTO
 #include "../tucrypto/argon2.h"
 
-void     tucrypto_randombytes_buf(void *buf, const size_t nbytes);
+int      tucrypto_randombytes_buf(void *buf, const size_t nbytes);
 void     tucrypto_memzero(void *ptr, size_t nbytes);
 uint32_t tucrypto_randombytes_uniform(uint32_t upper_bound);
 int      tucrypto_memcmp(const void *const b1_, const void *const b2_, size_t len);
 #elif defined USE_SODIUM
 #include "sodium.h"
 
-#define tucrypto_randombytes_buf     randombytes_buf
+static inline int tucrypto_randombytes_buf(void *buf, const size_t nbytes) {
+  randombytes_buf(buf, nbytes);
+  return 0;
+}
+
 #define tucrypto_memzero             sodium_memzero
 #define tucrypto_randombytes_uniform randombytes_uniform
 #define tucrypto_memcmp              sodium_memcmp
