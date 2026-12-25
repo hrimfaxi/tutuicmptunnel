@@ -311,6 +311,11 @@ configure_file(
 
 add_subdirectory(tuserver)
 
+include(CTest)
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+  add_subdirectory(tests)
+endif()
+
 if (WIN32)
   add_subdirectory(win32)
 endif()
