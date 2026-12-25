@@ -139,6 +139,48 @@ static int       debug   = 0;
 static int       family  = AF_UNSPEC;
 static int       help    = 0;
 
+static void apply_global_option(int opt) {
+  switch (opt) {
+  case 'n':
+    log_info("using numeric output for UIDs");
+    numeric = 1;
+    break;
+  case 'd':
+    log_info("using debug mode");
+    debug = 1;
+    break;
+  case '4':
+    log_info("hostnames will be resolved to IPv4 addresses only");
+    family = AF_INET;
+    break;
+  case '6':
+    log_info("hostnames will be resolved to IPv6 addresses only");
+    family = AF_INET6;
+    break;
+  default:
+    break;
+  }
+}
+
+/* Accept documented global flags at subcommand [OPTIONS] positions too. */
+static bool try_parse_global_option(const char *tok) {
+  static const struct {
+    const char *name;
+    int         opt;
+  } options[] = {
+    {"-n", 'n'}, {"--numeric", 'n'}, {"-d", 'd'}, {"--debug", 'd'},
+    {"-4", '4'}, {"--ipv4", '4'},    {"-6", '6'}, {"--ipv6", '6'},
+  };
+
+  for (size_t i = 0; i < NELEMS(options); i++) {
+    if (matches(tok, options[i].name)) {
+      apply_global_option(options[i].opt);
+      return true;
+    }
+  }
+  return false;
+}
+
 // 使用完后需要释放string
 static int uid2string(uint8_t uid, char **string, int dump) {
   const char *host = NULL;
@@ -236,6 +278,9 @@ int cmd_server(int argc, char **argv) {
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
 
+    if (try_parse_global_option(tok))
+      continue;
+
     if (matches(tok, "no-fixup")) {
       no_fixup = 1;
     } else if (matches(tok, "max-age")) {
@@ -306,6 +351,9 @@ int cmd_client(int argc, char **argv) {
 
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
+
+    if (try_parse_global_option(tok))
+      continue;
 
     if (matches(tok, "no-fixup")) {
       no_fixup = 1;
@@ -407,6 +455,9 @@ int cmd_client_add(int argc, char **argv) {
 
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
+
+    if (try_parse_global_option(tok))
+      continue;
 
     if (is_address_kw(tok)) {
       if (++i >= argc)
@@ -561,6 +612,9 @@ int cmd_client_del(int argc, char **argv) {
 
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
+
+    if (try_parse_global_option(tok))
+      continue;
 
     if (is_address_kw(tok)) {
       if (++i >= argc)
@@ -717,6 +771,9 @@ int cmd_server_add(int argc, char **argv) {
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
 
+    if (try_parse_global_option(tok))
+      continue;
+
     if (is_user_kw(tok)) {
       if (++i >= argc)
         goto usage;
@@ -855,6 +912,9 @@ int cmd_server_del(int argc, char **argv) {
 
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
+
+    if (try_parse_global_option(tok))
+      continue;
 
     if (is_user_kw(tok)) {
       if (++i >= argc)
@@ -997,6 +1057,9 @@ int cmd_status(int argc, char **argv) {
 
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
+
+    if (try_parse_global_option(tok))
+      continue;
 
     if (matches(tok, "debug")) {
       debug = 1;
@@ -1179,6 +1242,9 @@ int cmd_dump(int argc, char **argv) {
 
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
+
+    if (try_parse_global_option(tok))
+      continue;
 
     if (is_help_kw(tok)) {
       goto usage;
@@ -1528,6 +1594,9 @@ int cmd_load(int argc, char **argv) {
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
 
+    if (try_parse_global_option(tok))
+      continue;
+
     if (strcasecmp(tok, "debug") == 0) {
       debug = 1;
     } else if (strcasecmp(tok, "ethhdr") == 0) {
@@ -1678,6 +1747,9 @@ int cmd_unload(int argc, char **argv) {
 
   for (int i = 1; i < argc; ++i) {
     const char *tok = argv[i];
+
+    if (try_parse_global_option(tok))
+      continue;
 
     if (strcasecmp(tok, "iface") == 0) {
       if (i + 1 >= argc) {
@@ -1839,23 +1911,13 @@ static int parse_argument(int argc, char **argv, int *subcmd_pos) {
   if (subcmd_pos)
     *subcmd_pos = -1;
 
-  while ((opt = getopt_long(argc, argv, "nd46h", long_options, NULL)) != -1) {
+  while ((opt = getopt_long(argc, argv, "+nd46h", long_options, NULL)) != -1) {
     switch (opt) {
     case 'n':
-      log_info("using numeric output for UIDs");
-      numeric = 1;
-      break;
     case 'd':
-      log_info("using debug mode");
-      debug = 1;
-      break;
     case '4':
-      log_info("hostnames will be resolved to IPv4 addresses only");
-      family = AF_INET;
-      break;
     case '6':
-      log_info("hostnames will be resolved to IPv6 addresses only");
-      family = AF_INET6;
+      apply_global_option(opt);
       break;
     case 'h':
       help = 1;
