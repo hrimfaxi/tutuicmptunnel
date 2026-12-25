@@ -647,7 +647,7 @@ static int print_server_add_usage(int argc, char **argv) {
   (void) argc;
   fprintf(
     stderr,
-    "Usage: %s %s [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icmp-id ID] [sport PORT] [comment COMMENT]\n\n"
+    "Usage: %s %s [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [comment COMMENT]\n\n"
 
     "  " CMD_SERVER_ADD_SUMMARY ".\n\n"
 
@@ -658,8 +658,6 @@ static int print_server_add_usage(int argc, char **argv) {
     "  %-22s The username to authorize.\n"
     "  %-22s The client's source address.\n"
     "  %-22s The destination port on the server for the tunnel.\n"
-    "  %-22s Optional: The specific ICMP ID for the client.\n"
-    "  %-22s Optional: The specific source port for the client.\n"
     "  %-22s Optional: A descriptive comment for this client entry.\n\n"
 
     "Options:\n"
@@ -668,8 +666,7 @@ static int print_server_add_usage(int argc, char **argv) {
     "  %-22s Display UID as a number instead of resolving it to a username"
     " in command output. \n",
 
-    STR(PROG_NAME), argv[0], "uid UID", "user USERNAME", "address ADDR", "port PORT", "icmp-id ICMP_ID", "sport PORT",
-    "comment COMMENT", "-4", "-6", "-n");
+    STR(PROG_NAME), argv[0], "uid UID", "user USERNAME", "address ADDR", "port PORT", "comment COMMENT", "-4", "-6", "-n");
   return 0;
 }
 
@@ -677,7 +674,6 @@ int cmd_server_add(int argc, char **argv) {
   uint8_t     uid         = 0;
   const char *address     = NULL;
   uint16_t    port        = 0;
-  uint16_t    icmp_id     = 0;
   bool        uid_set     = false;
   char       *comment     = NULL;
   int         user_map_fd = -1;
@@ -712,7 +708,7 @@ int cmd_server_add(int argc, char **argv) {
       if (++i >= argc)
         goto usage;
 
-      try(parse_icmp_id(argv[i], &icmp_id));
+      log_warn("ignore obsolete icmp-id keyword");
     } else if (matches(tok, "port")) {
       if (++i >= argc)
         goto usage;
@@ -753,7 +749,6 @@ int cmd_server_add(int argc, char **argv) {
 
   user = (typeof(user)) {
     .address = client_addr,
-    .icmp_id = htons(icmp_id),
     .dport   = htons(port),
   };
 
@@ -1017,9 +1012,7 @@ int cmd_status(int argc, char **argv) {
       try2(ipv6_ntop(ipstr, &in6), "ipv6_ntop: %s %s", ipstr, strret);
       char *uidstr = NULL;
       try2(uid2string(key, &uidstr, 0), "uid2string: %s", strret);
-      printf("  %s, Address: %s, "
-             "Dport: %u, ICMP: %u",
-             uidstr, ipstr, ntohs(value.dport), ntohs(value.icmp_id));
+      printf("  %s, Address: %s, Dport: %u", uidstr, ipstr, ntohs(value.dport));
       free(uidstr);
 
       print_comment(0, (const char *) value.comment, sizeof(value.comment));
@@ -1179,9 +1172,8 @@ int cmd_dump(int argc, char **argv) {
       printf("server-add "
              "%s "
              "addr %s "
-             "icmp-id %u "
              "port %u",
-             uidstr, ipstr, ntohs(value.icmp_id), ntohs(value.dport));
+             uidstr, ipstr, ntohs(value.dport));
       free(uidstr);
 
       print_comment(1, (const char *) value.comment, sizeof(value.comment));

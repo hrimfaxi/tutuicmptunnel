@@ -898,8 +898,17 @@ int handle_egress(struct __sk_buff *skb) {
 
     uid      = value_ptr->uid;
     icmp_seq = value_ptr->client_sport;
-    try2_ok(check_age(cfg, &lookup_key, value_ptr), "check age: %ld", _ret);
-    user = try2_p_ok(bpf_map_lookup_elem(&user_map, &uid), "invalid uid: %u", uid);
+    if (check_age(cfg, &lookup_key, value_ptr) != 0) {
+      TUTU_LOG("session expired");
+      __sync_fetch_and_add(&cfg->packets_dropped, 1);
+      return TC_ACT_SHOT;
+    }
+    user = bpf_map_lookup_elem(&user_map, &uid);
+    if (!user) {
+      TUTU_LOG("invalid uid: %u", uid);
+      __sync_fetch_and_add(&cfg->packets_dropped, 1);
+      return TC_ACT_SHOT;
+    }
 
     {
       __u32 gso_segs = skb->gso_segs;
@@ -916,7 +925,7 @@ int handle_egress(struct __sk_buff *skb) {
       icmp_type = ICMP6_ECHO_REPLY;
     }
 
-    icmp_id = user->icmp_id;
+    icmp_id = lookup_key.sport;
   } else {
     struct egress_peer_key peer_key = {
       .port = udp->dest,
@@ -1072,9 +1081,9 @@ err_cleanup:
   return err;
 }
 
-static __always_inline int update_session_map(struct user_info *user, __u8 uid, __be16 icmp_seq) {
+static __always_inline int update_session_map(struct user_info *user, __u8 uid, __be16 icmp_id, __be16 icmp_seq) {
   int                   err;
-  struct session_key    key   = {.dport = user->dport, .sport = user->icmp_id, .address = user->address};
+  struct session_key    key   = {.dport = user->dport, .sport = icmp_id, .address = user->address};
   struct session_value *exist = bpf_map_lookup_elem(&session_map, &key);
   __u64                 now   = (bpf_ktime_get_ns() / NS_PER_SEC); // 当前时间（秒）
 
@@ -1205,7 +1214,7 @@ static inline int xmit_ingress_drop(void) {
  *
  * 核心机制：
  * - 提取 ICMP code 作为 uid，验证客户端地址
- * - 动态更新 user->icmp_id 为 NAT 改写后的最新值，保证后续 egress 查找有效
+ * - 每个会话的 icmp_id 保存在 session_key 中，egress 按 session 精确回填
  * - 用 (icmp_id, dport) 作为 session_key 插入/更新 session_map；
  *   icmp_seq 存入 client_sport，作为原始 UDP 源端口的"备份通道"
  * - NAT 设备通常改写 icmp_id 但不动 icmp_seq，因此：
@@ -1328,16 +1337,8 @@ int handle_ingress(
       return xmit_ingress_drop();
     }
 
-    // 优化：只有发生变化才需要更新user_map
-    // icmp_id：客户端更新了icmp_id，此时需要更新
-    if (user->icmp_id != icmp_id) {
-      user->icmp_id = icmp_id;
-      // Update user info
-      bpf_map_update_elem(&user_map, &uid, user, BPF_EXIST);
-    }
-
-    // 需要更新session_map
-    try2_ok(update_session_map(user, uid, icmp_seq), "update session map: %ld", _ret);
+    // 需要更新session_map：每个会话的 icmp_id 保存在 session_key 中，不依赖全局 user->icmp_id
+    try2_ok(update_session_map(user, uid, icmp_id, icmp_seq), "update session map: %ld", _ret);
   } else {
     if (ipv4) {
       try_ok(icmp->type == ICMP_ECHO_REPLY ? 0 : -1);
@@ -1351,8 +1352,8 @@ int handle_ingress(
   if (cfg->is_server) {
     try2_ok(user ? 0 : -1, "no user?");
     // Server mode
-    // 使用icmp_id作为源端口: nat转换后的值,一定是唯一的
-    udp_src = user->icmp_id;
+    // 使用当前包的 icmp_id 作为源端口: nat转换后的值,一定是唯一的
+    udp_src = icmp_id;
     udp_dst = user->dport;
   } else {
     struct ingress_peer_key peer_key = {

@@ -83,7 +83,7 @@ tuctl server [max-age SECS] [no-fixup]
 > 服务器端添加客户端条目。
 
 ```text
-tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icmp-id ID] [sport PORT] [comment COMMENT]
+tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [comment COMMENT]
 ```
 
 | 参数 | 默认值 | 说明 |
@@ -92,8 +92,6 @@ tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icm
 | `user` | 无 | 用户名 |
 | `address` | 无 | 客户端源地址：`IPv4` / `IPv6` / 域名均可 |
 | `port` | 无 | 服务器的目的端口 |
-| `icmp-id` | `0` | 可选：客户端使用的 ICMP ID |
-| `sport` | `0` | 可选：客户端的 UDP 源端口 |
 | `comment` | 空字符串 | 可选：描述性注释，用于标识客户端身份 |
 
 可选参数：
@@ -103,6 +101,9 @@ tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icm
 | `-4` | 解析域名时仅使用 `IPv4` 地址 |
 | `-6` | 解析域名时仅使用 `IPv6` 地址 |
 | `-n` | 显示用户时仅使用 UID 数字而不是用户名 |
+
+> [!NOTE]
+> `icmp-id` 与 `sport` 是过时关键字（为兼容旧脚本保留），会被接受并忽略。
 
 ### `server-del`
 

@@ -307,7 +307,7 @@ $ sudo tuctl
 tutuicmptunnel: Role: Server, BPF build type: Release, no-fixup: off
 
 Peers:
-  User: xxxx, Address: xxx.xxx.xxx.xxx, Sport: 37926, Dport: 3322, ICMP: 11403, Comment: yourname
+  alice, Address: xxx.xxx.xxx.xxx, Dport: 3322, Comment: yourname
 ```
 
 ✅ 一切就绪后：客户端发往 `3322` 端口的 `UDP` 通信会被自动封装为 `ICMP` 发出；服务器收到后还原为 `UDP` 继续转发。**整个传输过程中，中间节点只能看到 `ICMP Echo` / `Reply` 报文。**

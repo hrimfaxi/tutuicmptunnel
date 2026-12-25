@@ -83,7 +83,7 @@ tuctl server [max-age SECS] [no-fixup]
 > Add a client entry on the server side.
 
 ```text
-tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icmp-id ID] [sport PORT] [comment COMMENT]
+tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [comment COMMENT]
 ```
 
 | Parameter | Default | Description |
@@ -92,8 +92,6 @@ tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icm
 | `user` | None | Username |
 | `address` | None | Client source address: `IPv4` / `IPv6` / domain name |
 | `port` | None | Server destination port |
-| `icmp-id` | `0` | Optional: ICMP ID used by the client |
-| `sport` | `0` | Optional: Client UDP source port |
 | `comment` | Empty string | Optional: Descriptive comment to identify the client |
 
 Optional parameters:
@@ -103,6 +101,9 @@ Optional parameters:
 | `-4` | Use only `IPv4` addresses when resolving domain names |
 | `-6` | Use only `IPv6` addresses when resolving domain names |
 | `-n` | Display UID numbers instead of usernames |
+
+> [!NOTE]
+> `icmp-id` and `sport` are obsolete keywords kept for old scripts; they are accepted and ignored.
 
 ### `server-del`
 
