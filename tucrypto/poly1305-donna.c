@@ -54,19 +54,3 @@ void poly1305_update(poly1305_context *ctx, const unsigned char *m, size_t bytes
     st->leftover += bytes;
   }
 }
-
-void poly1305_auth(unsigned char mac[16], const unsigned char *m, size_t bytes, const unsigned char key[32]) {
-  poly1305_context ctx;
-  poly1305_init(&ctx, key);
-  poly1305_update(&ctx, m, bytes);
-  poly1305_finish(&ctx, mac);
-}
-
-int poly1305_verify(const unsigned char mac1[16], const unsigned char mac2[16]) {
-  size_t       i;
-  unsigned int dif = 0;
-  for (i = 0; i < 16; i++)
-    dif |= (mac1[i] ^ mac2[i]);
-  dif = (dif - 1) >> ((sizeof(unsigned int) * 8) - 1);
-  return (dif & 1);
-}
