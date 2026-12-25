@@ -73,16 +73,24 @@ static int key_equal(const rl_key_t *k, const rl_entry_t *e) {
   return 0;
 }
 
-void rl_init(rate_limiter_t *rl) {
+void rl_init(rate_limiter_t *rl, double rate, double burst) {
   memset(rl, 0, sizeof(*rl));
+  rl->rate  = rate;
+  rl->burst = burst;
 }
 
 // 返回 1=允许并消耗1令牌，0=拒绝（应丢包）
 int rl_allow(rate_limiter_t *rl, const struct sockaddr_storage *sa) {
   rl_key_t key;
+  uint64_t h;
+  uint64_t now;
+
+  if (!rl || rl->burst < 1.0)
+    return 0;
+
   key_from_sockaddr(sa, &key);
-  uint64_t h   = hash_key(&key);
-  uint64_t now = mono_ns();
+  h   = hash_key(&key);
+  now = mono_ns();
 
   // 线性探测（限制步数，避免在 DoS 下长探测）
   const int max_probe = 16;
@@ -105,9 +113,9 @@ int rl_allow(rate_limiter_t *rl, const struct sockaddr_storage *sa) {
       // 补充令牌
       double dt = (double) (now - e->last_refill_ns) / 1e9;
       if (dt > 0) {
-        e->tokens += dt * RL_REFILL_RATE;
-        if (e->tokens > RL_BURST_TOKENS)
-          e->tokens = RL_BURST_TOKENS;
+        e->tokens += dt * rl->rate;
+        if (e->tokens > rl->burst)
+          e->tokens = rl->burst;
         e->last_refill_ns = now;
       }
       e->last_seen_ns = now;
@@ -134,7 +142,7 @@ int rl_allow(rate_limiter_t *rl, const struct sockaddr_storage *sa) {
       e->addr.v4 = key.addr.v4;
     else if (key.family == AF_INET6)
       e->addr.v6 = key.addr.v6;
-    e->tokens         = RL_BURST_TOKENS - 1.0; // 新建时直接消耗一个
+    e->tokens         = rl->burst - 1.0; // 新建时直接消耗一个
     e->last_refill_ns = e->last_seen_ns = now;
     return 1;
   }

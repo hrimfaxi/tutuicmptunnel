@@ -220,6 +220,7 @@ sudo modprobe tutu_csum_fixup
 
 - 🔑 To prevent brute-force attacks, choose a sufficiently strong `PSK` (recommended to generate with `uuidgen -r`)
 - 🕒 Since timestamp verification is used, both server and client need accurate system time (NTP synchronization)
+- ⚙️ Rate limiting defaults to 10 requests/s (burst 30) globally and 10 requests/s (burst 20) per client IP. Adjust with `--global-rate`, `--global-burst`, `--per-ip-rate`, `--per-ip-burst` (packets/second and packets). Every accepted request runs Argon2id twice on the server (decrypt + encrypt), so raising these limits increases CPU load.
 
 ```sh
 # Auto-load tutuicmptunnel service on boot and restore configuration

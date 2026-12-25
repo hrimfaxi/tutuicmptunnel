@@ -68,19 +68,19 @@ int  replay_add(struct replay_window *rw, time_t ts, const uint8_t nonce[NONCE_L
 #define RL_TABLE_SIZE 2048 // 槽位数（2^n 最好），嵌入式可调小些
 #endif
 #ifndef RL_BURST_TOKENS
-#define RL_BURST_TOKENS 20.0 // 突发上限 B
+#define RL_BURST_TOKENS 20.0 // 每 IP 突发上限 B（可被服务端选项覆盖）
 #endif
 #ifndef RL_REFILL_RATE
-#define RL_REFILL_RATE 10.0 // 平均速率 r（tokens/秒），例如 5 pps
+#define RL_REFILL_RATE 10.0 // 每 IP 平均速率 r（tokens/秒），可被服务端选项覆盖
 #endif
 #ifndef RL_IDLE_EVICT_SEC
 #define RL_IDLE_EVICT_SEC 60 // 空闲多久可被淘汰
 #endif
 #ifndef RL_GLOBAL_REFILL_RATE
-#define RL_GLOBAL_REFILL_RATE 10.0 // 全局令牌桶：平均速率（packets/秒）
+#define RL_GLOBAL_REFILL_RATE 10.0 // 全局令牌桶：平均速率（packets/秒），可被服务端选项覆盖
 #endif
 #ifndef RL_GLOBAL_BURST_TOKENS
-#define RL_GLOBAL_BURST_TOKENS 30.0 // 全局令牌桶：突发上限
+#define RL_GLOBAL_BURST_TOKENS 30.0 // 全局令牌桶：突发上限，可被服务端选项覆盖
 #endif
 // 若希望按“IP+端口”限速，置为 1
 #undef RL_INCLUDE_PORT
@@ -105,9 +105,11 @@ typedef struct {
 
 typedef struct {
   rl_entry_t entries[RL_TABLE_SIZE];
+  double     rate;  /* tokens/second */
+  double     burst; /* maximum tokens */
 } rate_limiter_t;
 
-void rl_init(rate_limiter_t *rl);
+void rl_init(rate_limiter_t *rl, double rate, double burst);
 int  rl_allow(rate_limiter_t *rl, const struct sockaddr_storage *sa);
 
 typedef struct {

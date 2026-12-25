@@ -18,18 +18,50 @@
 #include "try.h"
 #include "tuparser.h"
 
+enum {
+  OPT_GLOBAL_RATE = 1000,
+  OPT_GLOBAL_BURST,
+  OPT_PER_IP_RATE,
+  OPT_PER_IP_BURST,
+};
+
+static void print_usage(const char *prog) {
+  fprintf(stderr,
+          "Usage: %s -k <psk> [--bind addr] [--port port] [--window window] [--replay-max n] "
+          "[--global-rate pps] [--global-burst n] [--per-ip-rate pps] [--per-ip-burst n]\n",
+          prog);
+}
+
+static int parse_positive_u32(const char *input, uint32_t *out) {
+  int err = parse_u32(input, out);
+
+  if (err)
+    return err;
+  if (*out == 0) {
+    log_error("Value must be > 0: %s", input);
+    return -EINVAL;
+  }
+  return 0;
+}
+
 /**
  * @brief Parses command-line arguments.
  * @return 0 on success, -EINVAL on error or if help is requested.
  */
 static int parse_arguments(int argc, char **argv, const char **bind_addr, const char **port, char **psk, uint32_t *window,
-                           uint32_t *replay_max) {
+                           uint32_t *replay_max, double *global_rate, double *global_burst, double *per_ip_rate,
+                           double *per_ip_burst) {
   int                  err            = 0;
+  uint32_t             opt_value      = 0;
   static struct option long_options[] = {{"bind", required_argument, 0, 'b'},
                                          {"port", required_argument, 0, 'p'},
                                          {"psk", required_argument, 0, 'k'},
                                          {"window", required_argument, 0, 'w'},
                                          {"replay-max", required_argument, 0, 'm'},
+                                         {"global-rate", required_argument, 0, OPT_GLOBAL_RATE},
+                                         {"global-burst", required_argument, 0, OPT_GLOBAL_BURST},
+                                         {"per-ip-rate", required_argument, 0, OPT_PER_IP_RATE},
+                                         {"per-ip-burst", required_argument, 0, OPT_PER_IP_BURST},
                                          {"help", no_argument, 0, 'h'},
                                          {0, 0, 0, 0}};
 
@@ -52,9 +84,25 @@ static int parse_arguments(int argc, char **argv, const char **bind_addr, const 
     case 'm':
       try(parse_window(optarg, replay_max));
       break;
+    case OPT_GLOBAL_RATE:
+      try(parse_positive_u32(optarg, &opt_value));
+      *global_rate = (double) opt_value;
+      break;
+    case OPT_GLOBAL_BURST:
+      try(parse_positive_u32(optarg, &opt_value));
+      *global_burst = (double) opt_value;
+      break;
+    case OPT_PER_IP_RATE:
+      try(parse_positive_u32(optarg, &opt_value));
+      *per_ip_rate = (double) opt_value;
+      break;
+    case OPT_PER_IP_BURST:
+      try(parse_positive_u32(optarg, &opt_value));
+      *per_ip_burst = (double) opt_value;
+      break;
     case 'h':
     default:
-      fprintf(stderr, "Usage: %s -k <psk> [--bind addr] [--port port] [--window window] [--replay-max n]\n", argv[0]);
+      print_usage(argv[0]);
       err = -EINVAL;
       goto err_cleanup;
     }
@@ -62,14 +110,14 @@ static int parse_arguments(int argc, char **argv, const char **bind_addr, const 
 
   if (!*psk) {
     log_error("Missing required argument -k <psk>");
-    fprintf(stderr, "Usage: %s -k <psk> [--bind addr] [--port port] [--window window] [--replay-max n]\n", argv[0]);
+    print_usage(argv[0]);
     err = -EINVAL;
     goto err_cleanup;
   }
 
   if (strlen(*psk) < 8) {
     log_error("PSK must be at least 8 characters long");
-    fprintf(stderr, "Usage: %s -k <psk> [--bind addr] [--port port] [--window window] [--replay-max n]\n", argv[0]);
+    print_usage(argv[0]);
     err = -EINVAL;
     goto err_cleanup;
   }
@@ -346,13 +394,17 @@ err_cleanup:
 }
 
 int main(int argc, char **argv) {
-  const char *bind_addr  = "::";
-  const char *port       = STR(DEFAULT_SERVER_PORT);
-  char       *psk        = NULL;
-  uint32_t    window     = DEFAULT_WINDOW;
-  uint32_t    replay_max = DEFAULT_REPLAY_MAX;
-  int         err        = 0;
-  int         sock       = -1;
+  const char *bind_addr    = "::";
+  const char *port         = STR(DEFAULT_SERVER_PORT);
+  char       *psk          = NULL;
+  uint32_t    window       = DEFAULT_WINDOW;
+  uint32_t    replay_max   = DEFAULT_REPLAY_MAX;
+  double      global_rate  = RL_GLOBAL_REFILL_RATE;
+  double      global_burst = RL_GLOBAL_BURST_TOKENS;
+  double      per_ip_rate  = RL_REFILL_RATE;
+  double      per_ip_burst = RL_BURST_TOKENS;
+  int         err          = 0;
+  int         sock         = -1;
 
   struct replay_window rwin;
   int                  rwin_inited = 0;
@@ -362,12 +414,15 @@ int main(int argc, char **argv) {
 #ifdef USE_SODIUM
   try2(sodium_init(), "libsodium init failed: %s", "unknown error");
 #endif
-  try2(parse_arguments(argc, argv, &bind_addr, &port, &psk, &window, &replay_max));
+  try2(parse_arguments(argc, argv, &bind_addr, &port, &psk, &window, &replay_max, &global_rate, &global_burst,
+                       &per_ip_rate, &per_ip_burst));
 
   {
     char bindstr[128];
     try2(setup_socket(&sock, bind_addr, port, bindstr, sizeof(bindstr)));
-    log_info("Server listen %s, replay window = %ds, max=%d", bindstr, window, replay_max);
+    log_info("Server listen %s, replay window = %ds, max=%d, global rate = %.1f pps/burst %.1f, per-IP rate = %.1f "
+             "pps/burst %.1f",
+             bindstr, window, replay_max, global_rate, global_burst, per_ip_rate, per_ip_burst);
   }
 
   try2(replay_window_init(&rwin, window, replay_max), "replay_window_init: %s", strret);
@@ -375,8 +430,8 @@ int main(int argc, char **argv) {
 
   rate_limiter_t rl;
   token_bucket_t global_rl;
-  rl_init(&rl);
-  token_bucket_init(&global_rl, RL_GLOBAL_REFILL_RATE, RL_GLOBAL_BURST_TOKENS);
+  rl_init(&rl, per_ip_rate, per_ip_burst);
+  token_bucket_init(&global_rl, global_rate, global_burst);
 
   // Main processing loop
   while (1) {

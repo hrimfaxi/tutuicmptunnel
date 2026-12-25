@@ -220,6 +220,7 @@ sudo modprobe tutu_csum_fixup
 
 - 🔑 为防止暴力破解，请选择足够强的 `PSK`（推荐 `uuidgen -r` 生成）
 - 🕒 由于采用时间戳验证，服务器与客户端都需要准确的系统时间（NTP 同步）
+- ⚙️ 限速默认：全局 10 请求/秒（突发 30）、每个客户端 IP 10 请求/秒（突发 20），可用 `--global-rate`、`--global-burst`、`--per-ip-rate`、`--per-ip-burst` 调整（单位分别为 包/秒、包）。服务端每放行一个请求要执行两次 Argon2id（解密请求 + 加密响应），调高限速会增加 CPU 负载。
 
 ```sh
 # 开机自动加载 tutuicmptunnel 服务并恢复配置
