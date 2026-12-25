@@ -129,7 +129,7 @@ struct ingress_peer_value {
 
 /*
  * config: eBPF 全局配置与统计（单元素 array map，key 恒为 0）
- * - packets_processed/dropped/checksum_errors/fragmented/gso:
+ * - packets_processed/dropped/fragmented/gso:
  *     自加载以来的累计计数器，由 eBPF 侧 __sync_fetch_and_add 更新
  * - session_max_age: 会话最大存活时间（秒），与 bpf_ktime_get_ns 对齐
  * - no_fixup: 1 表示不使用 bpf_skb_change_type 内核模块校验和修复
@@ -138,7 +138,6 @@ struct ingress_peer_value {
 struct config {
   __u64 packets_processed;
   __u64 packets_dropped;
-  __u64 checksum_errors;
   __u64 fragmented;
   __u64 gso;
   __u32 session_max_age;

@@ -1091,7 +1091,6 @@ int cmd_status(int argc, char **argv) {
     printf("\nPackets:\n");
     printf("  processed:   %8llu\n", cfg.packets_processed);
     printf("  dropped:     %8llu\n", cfg.packets_dropped);
-    printf("  cksum error: %8llu\n", cfg.checksum_errors);
     printf("  fragmented:  %8llu\n", cfg.fragmented);
     printf("  GSO:         %8llu\n", cfg.gso);
   }
