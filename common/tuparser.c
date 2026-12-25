@@ -24,21 +24,20 @@ int parse_u16(const char *input, uint16_t *out_u16) {
   return 0;
 }
 
-// 源端口允许为0
+// 端口 0 表示“未使用”/保留，不能作为隧道源或目的端口
 int parse_sport(const char *input, uint16_t *out_sport) {
-  return parse_u16(input, out_sport);
-}
+  int err = parse_u16(input, out_sport);
 
-int parse_port(const char *input, uint16_t *out_port) {
-  int err;
-
-  err = parse_sport(input, out_port);
-  if (!err && !*out_port) {
+  if (!err && !*out_sport) {
     log_error("Invalid port: %s", input);
     err = -EINVAL;
   }
 
   return err;
+}
+
+int parse_port(const char *input, uint16_t *out_port) {
+  return parse_sport(input, out_port);
 }
 
 int parse_icmp_id(const char *input, uint16_t *out_icmp_id) {

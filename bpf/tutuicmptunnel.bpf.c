@@ -1259,7 +1259,8 @@ int handle_ingress(
   __be16 icmp_seq = icmp->un.echo.sequence;
   __be16 icmp_id  = icmp->un.echo.id;
 
-  // udp源端口, 为0说明不合法(可能为ping产生), 直接丢弃
+  /* UDP 源端口 0 按 RFC 768 表示“未使用”，常规 UDP 套接字不会产生，
+   * 且回包目的端口 0 无效；同时避免处理 ping 的首个 seq=0 包。 */
   try2_ok(icmp_seq != 0 ? 0 : -1);
 
   struct user_info *user = NULL;
