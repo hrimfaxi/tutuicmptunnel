@@ -103,63 +103,6 @@ local function run_stdin_capture_stdout_stderr(cmd_table, stdin_data)
   return table.concat(chunks), ok
 end
 
-local function run_capture_stdout(argv)
-  assert(type(argv) == "table" and #argv >= 1, "argv must be a non-empty table")
-
-  -- 创建 stdout 管道：子进程写 -> 父进程读
-  local r, w = nixio.pipe()
-  if not r then
-    return "", false
-  end
-
-  local pid = nixio.fork()
-  if pid == 0 then
-    -- 子进程
-    -- 将 stdout 重定向到管道写端
-    nixio.dup(w, nixio.stdout)  -- fd 1
-    -- 关闭子进程不需要的端
-    if r then r:close() end
-    if w then w:close() end
-
-    -- 2>/dev/null
-    local nullw = nixio.open("/dev/null", "w+")
-    if nullw then
-      nixio.dup(nullw, nixio.stderr)
-      xclose(nullw)
-    end
-
-    -- 执行命令（按 PATH 搜索）；失败则以 127 退出
-    nixio.execp(unpack(argv))
-    os.exit(127)
-  elseif pid < 0 then
-    -- fork 失败
-    if r then r:close() end
-    if w then w:close() end
-    return "", false
-  end
-
-  -- 父进程：关闭写端，只保留读端
-  if w then w:close() end
-
-  -- 读取 stdout
-  local chunks = {}
-  while true do
-    local data, err = r:read(4096)
-    if not data or #data == 0 or err ~= nil then
-      break
-    else
-      chunks[#chunks + 1] = data
-    end
-  end
-  r:close()
-
-  -- 等待子进程结束并获取退出码
-  local _, raw_status, exit_code = nixio.waitpid(pid)
-  local ok = (raw_status == "exited" and exit_code == 0)
-
-  return table.concat(chunks), ok
-end
-
 -- 配置部分 ---
 -- 优先使用环境变量，否则使用下面的默认值
 local DEFAULT_STATE_FILE = "/var/run/tutuicmptunnel/ip_state.txt"
@@ -174,10 +117,6 @@ local config = {
   STATE_FILE    = os.getenv("STATE_FILE") or DEFAULT_STATE_FILE,
   -- 强制更新时间（秒）
   FORCE_UPDATE_INTERVAL = tonumber(os.getenv("FORCE_UPDATE_INTERVAL") or "3600"),
-  -- 获取公网IP的命令。
-  IP_FETCH_CMD  = {
-    "wget", "http://ip.3322.net", "-O", "-",
-  }
 }
 
 -- 简单的日志函数，带时间戳
@@ -200,25 +139,6 @@ local function parse_args(argv)
     end
   end
   return opts
-end
-
--- 获取当前公网IP
-local function get_current_public_ip()
-  log("正在获取公网IP...")
-  local ip, ok = run_capture_stdout(config.IP_FETCH_CMD)
-  if not ok then
-    log("错误: 执行IP获取命令失败。")
-    return nil
-  end
-
-  ip = trim(ip)
-  -- 简单的IP格式校验
-  if ip and ip:match("^[0-9]+%.[0-9]+%.[0-9]+%.[0-9]+$") then
-    return ip
-  else
-    log("错误: 未能获取到有效的公网IP。收到: '" .. (ip or "nil") .. "'")
-    return nil
-  end
 end
 
 local function default_state()
@@ -411,11 +331,9 @@ local function main()
     return
   end
 
-  local current_ip = get_current_public_ip()
-  if not current_ip then
-    log("无法获取当前公网IP，退出。")
-    return
-  end
+  -- 不在本地探测公网 IP：直接把 @client_ip@ 交给服务端，由服务端用
+  -- 观测到的 UDP 源地址填充，避免依赖外部 IP 回显服务（明文/可用性问题）。
+  local current_ip = "@client_ip@"
 
   local last_state
   -- 使用pcall来安全地读取文件，避免因文件不存在而报错退出
@@ -427,8 +345,8 @@ local function main()
     last_state = { last_ip = nil, last_update_timestamp = 0 }
   end
 
-  log("当前公网IP: " .. current_ip)
-  log("上次记录IP: " .. (last_state.last_ip or "N/A"))
+  log("更新地址: " .. current_ip)
+  log("上次记录地址: " .. (last_state.last_ip or "N/A"))
 
   local now = os.time()
   local should_update = false
@@ -439,7 +357,7 @@ local function main()
     reason = "命令行指定强制同步(-f/--force)"
   elseif current_ip ~= last_state.last_ip then
     should_update = true
-    reason = "IP地址已变更"
+    reason = "首次运行或状态地址变更"
   elseif (now - last_state.last_update_timestamp) > config.FORCE_UPDATE_INTERVAL then
     should_update = true
     reason = "超过阀值未更新，执行强制同步"
@@ -455,7 +373,7 @@ local function main()
       log("由于命令执行失败，未更新本地状态文件。")
     end
   else
-    log("IP未变化且未到强制更新时间，无需操作。")
+    log("地址未变化且未到强制更新时间，无需操作。")
   end
 
   log("--- 同步任务完成 ---\n")

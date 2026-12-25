@@ -31,6 +31,7 @@ end
 local mod = assert(dofile(script_path))
 
 assert(mod.config.PSK == nil, "PSK must not fall back to a default")
+assert(mod.config.IP_FETCH_CMD == nil, "must not fetch public IP from external service")
 
 assert(mod.validate_comment(comment))
 assert(not mod.validate_comment('bad"quote'))
@@ -39,6 +40,8 @@ assert(not mod.validate_comment('line1\rline2'))
 
 local cmd = mod.build_update_command("203.0.113.9")
 assert(cmd:find('comment "' .. comment .. '"', 1, true), cmd)
+local observed = mod.build_update_command("@client_ip@")
+assert(observed:find("address @client_ip@", 1, true), observed)
 
 local st = mod.read_last_state(state_path)
 assert(st.last_ip == "203.0.113.5", tostring(st.last_ip))

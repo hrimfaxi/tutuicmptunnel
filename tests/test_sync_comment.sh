@@ -33,4 +33,10 @@ for bad in 'bad"quote' $'line1\nline2'; do
   grep -q "Invalid COMMENT" "$tmp/err"
 done
 
+# Without an explicit IP, use the server-observed address placeholder.
+rm -f "$CAPTURE_FILE"
+env -u IP PATH="$tmp/bin:$PATH" TUTU_UID=123 HOST=example.com PORT=3322 SERVER_PORT=14801 PSK=testpassword \
+  bash "$sync_script" >/dev/null
+grep -F 'address @client_ip@' "$CAPTURE_FILE" >/dev/null
+
 echo "ok"
