@@ -1338,7 +1338,12 @@ int handle_ingress(
     }
 
     // 需要更新session_map：每个会话的 icmp_id 保存在 session_key 中，不依赖全局 user->icmp_id
-    try2_ok(update_session_map(user, uid, icmp_id, icmp_seq), "update session map: %ld", _ret);
+    int sess_err = update_session_map(user, uid, icmp_id, icmp_seq);
+    if (sess_err < 0) {
+      TUTU_LOG("update session map failed: %d", sess_err);
+      __sync_fetch_and_add(&cfg->packets_dropped, 1);
+      return xmit_ingress_drop();
+    }
   } else {
     if (ipv4) {
       try_ok(icmp->type == ICMP_ECHO_REPLY ? 0 : -1);
