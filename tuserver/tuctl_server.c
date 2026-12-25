@@ -374,7 +374,9 @@ int main(int argc, char **argv) {
   rwin_inited = 1;
 
   rate_limiter_t rl;
+  token_bucket_t global_rl;
   rl_init(&rl);
+  token_bucket_init(&global_rl, RL_GLOBAL_REFILL_RATE, RL_GLOBAL_BURST_TOKENS);
 
   // Main processing loop
   while (1) {
@@ -389,7 +391,11 @@ int main(int argc, char **argv) {
       continue;
     }
 
-    // 先按来源限速，超过速率直接丢包
+    // 先做全局限速（不依赖可伪造的来源 IP），再做按来源限速
+    if (!token_bucket_allow(&global_rl)) {
+      log_debug("global rate limit exceeded, dropping");
+      continue;
+    }
     if (!rl_allow(&rl, &cli)) {
       char abuf[128];
       if (addr_to_str(&cli, abuf, sizeof(abuf)) == 0) {

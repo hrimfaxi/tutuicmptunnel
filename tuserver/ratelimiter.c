@@ -143,4 +143,30 @@ int rl_allow(rate_limiter_t *rl, const struct sockaddr_storage *sa) {
   return 0;
 }
 
+void token_bucket_init(token_bucket_t *tb, double rate, double burst) {
+  tb->rate           = rate;
+  tb->burst          = burst;
+  tb->tokens         = burst;
+  tb->last_refill_ns = mono_ns();
+}
+
+// 返回 1=允许并消耗1令牌，0=拒绝
+int token_bucket_allow(token_bucket_t *tb) {
+  uint64_t now = mono_ns();
+  double   dt  = (double) (now - tb->last_refill_ns) / 1e9;
+
+  if (dt > 0) {
+    tb->tokens += dt * tb->rate;
+    if (tb->tokens > tb->burst)
+      tb->tokens = tb->burst;
+    tb->last_refill_ns = now;
+  }
+
+  if (tb->tokens >= 1.0) {
+    tb->tokens -= 1.0;
+    return 1;
+  }
+  return 0;
+}
+
 // vim: set sw=2 ts=2 expandtab:
