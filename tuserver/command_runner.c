@@ -94,7 +94,10 @@ int deadline_remaining_ms(const struct timespec *deadline) {
 void kill_and_reap(pid_t pid, int *status) {
   if (pid <= 0)
     return;
-  kill(pid, SIGKILL);
+  /* Children are spawned as their own process-group leader; kill the whole
+   * group so backgrounded descendants cannot outlive a timeout. */
+  (void) kill(-pid, SIGKILL);
+  (void) kill(pid, SIGKILL);
   while (waitpid(pid, status, 0) < 0 && errno == EINTR)
     ;
 }
@@ -135,7 +138,9 @@ int run_command(char *resp_buf, size_t *resp_len_out, size_t resp_buf_size, char
   sigemptyset(&sigdef);
   sigaddset(&sigdef, SIGPIPE);
   try2(-posix_spawnattr_setsigdefault(&attr, &sigdef), "setsigdefault failed: %s", strret);
-  try2(-posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF), "setflags failed: %s", strret);
+  /* New process group with pgid == child pid (pgroup 0). */
+  try2(-posix_spawnattr_setpgroup(&attr, 0), "setpgroup failed: %s", strret);
+  try2(-posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP), "setflags failed: %s", strret);
 
   try2_ret(-posix_spawnp(&pid, argv[0], &fa, &attr, argv, environ), -1, "posix_spawnp %s failed: %s", argv[0], strret);
   try2(make_deadline(&deadline, timeout_ms), "clock_gettime failed: %s", strret);
