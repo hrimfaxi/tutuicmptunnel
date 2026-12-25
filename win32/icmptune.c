@@ -308,6 +308,7 @@ int main(int argc, char *argv[]) {
   };
   char   server_ip[128];
   WSADATA wsa;
+  int     wsa_ret                = 0;
   HANDLE  thread                 = NULL;
   DWORD   wait_result            = 0;
   int     recv_thread_ok         = 0;
@@ -338,7 +339,9 @@ int main(int argc, char *argv[]) {
   }
 
   InitializeCriticalSection(&g_handle_lock);
-  try2(WSAStartup(MAKEWORD(2, 2), &wsa), "WSAStartup failed: %ld", _ret);
+  wsa_ret = WSAStartup(MAKEWORD(2, 2), &wsa);
+  if (wsa_ret != 0)
+    err_cleanup(-wsa_ret, "WSAStartup failed: %d", wsa_ret);
 
   try2(parse_uid(argv[optind], &local_uid));
   try2(resolve_ip_addr(family, argv[optind + 1], &ip6.sin6_addr));

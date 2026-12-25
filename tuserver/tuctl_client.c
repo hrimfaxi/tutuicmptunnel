@@ -182,7 +182,9 @@ int main(int argc, char **argv) {
 
 #ifdef _WIN32
   WSADATA wsa;
-  try2(WSAStartup(MAKEWORD(2, 2), &wsa), "WSAStartup failed: %ld", _ret);
+  int wsa_ret = WSAStartup(MAKEWORD(2, 2), &wsa);
+  if (wsa_ret != 0)
+    err_cleanup(-wsa_ret, "WSAStartup failed: %d", wsa_ret);
 #endif
   setup_pwhash_memlimit();
 
