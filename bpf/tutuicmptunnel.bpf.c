@@ -192,6 +192,14 @@ static __always_inline void *xdp_data_end(const struct xdp_md *ctx) {
   return data_end;
 }
 
+static __always_inline bool ipv4_is_fragment(const struct iphdr *iph) {
+  return (bpf_ntohs(iph->frag_off) & 0x3FFF) != 0; /* MF or fragment offset */
+}
+
+static __always_inline bool ipv4_is_nonfirst_fragment(const struct iphdr *iph) {
+  return (bpf_ntohs(iph->frag_off) & 0x1FFF) != 0; /* fragment offset > 0: no L4 header */
+}
+
 static inline bool ipv6_is_ext(__u8 nexthdr) {
   switch (nexthdr) {
   case IPPROTO_HOPOPTS:
@@ -794,19 +802,24 @@ int handle_egress(struct __sk_buff *skb) {
 
   decl_ok(struct udphdr, udp, ip_end, skb);
 
-  // 非法的udp长度
-  if (bpf_ntohs(udp->len) < sizeof(*udp)) {
-    err = TC_ACT_OK;
-    goto err_cleanup;
-  }
-
   struct iphdr   *ipv4 = NULL;
   struct ipv6hdr *ipv6 = NULL;
 
   if (ip_type == 4) {
     redecl_ok(struct iphdr, ipv4, l2_len, skb);
+    /* 非首片 IPv4 分片不含 L4 头，不能把载荷当端口解析；原样放行。 */
+    if (ipv4_is_nonfirst_fragment(ipv4)) {
+      err = TC_ACT_OK;
+      goto err_cleanup;
+    }
   } else if (ip_type == 6) {
     redecl_ok(struct ipv6hdr, ipv6, l2_len, skb);
+  }
+
+  // 非法的udp长度
+  if (bpf_ntohs(udp->len) < sizeof(*udp)) {
+    err = TC_ACT_OK;
+    goto err_cleanup;
   }
 
   struct user_info *user = NULL;
@@ -876,6 +889,13 @@ int handle_egress(struct __sk_buff *skb) {
       return TC_ACT_OK;
     }
 
+    if (ipv4 && ipv4_is_fragment(ipv4)) {
+      TUTU_LOG("drop fragmented UDP reply packet");
+      __sync_fetch_and_add(&cfg->fragmented, 1);
+      __sync_fetch_and_add(&cfg->packets_dropped, 1);
+      return TC_ACT_SHOT;
+    }
+
     uid      = value_ptr->uid;
     icmp_seq = value_ptr->client_sport;
     try2_ok(check_age(cfg, &lookup_key, value_ptr), "check age: %ld", _ret);
@@ -926,8 +946,7 @@ int handle_egress(struct __sk_buff *skb) {
 
     if (ipv4) {
       // 如果UDP包为分片（包括第一个包或后续包），无法重写后续包没有的UDP头部，直接丢包
-      if ((bpf_ntohs(ipv4->frag_off) & 0x1FFF) != 0 || (bpf_ntohs(ipv4->frag_off) & 0x2000) != 0) {
-        // 检查分片偏移和MF标志，只要有分片相关标志就丢弃
+      if (ipv4_is_fragment(ipv4)) {
         TUTU_LOG("egress warning: drop fragmented UDP packet");
         __sync_fetch_and_add(&cfg->fragmented, 1);
         return TC_ACT_SHOT;
@@ -979,8 +998,10 @@ int handle_egress(struct __sk_buff *skb) {
   (void) debug_hexdump_4;
   (void) dump_skb;
 
-  if (!old_udp.check) {
-    TUTU_LOG("udp must has checksum!");
+  /* IPv4 UDP checksum 0 means "no checksum" and is legal (RFC 768);
+   * IPv6 UDP requires a nonzero checksum. */
+  if (!old_udp.check && ipv6) {
+    TUTU_LOG("IPv6 UDP checksum must be present");
     __sync_fetch_and_add(&cfg->packets_dropped, 1);
     return TC_ACT_SHOT;
   }
@@ -1169,6 +1190,16 @@ static inline int xmit_ingress_ok(void) {
     ;
 }
 
+static inline int xmit_ingress_drop(void) {
+  return
+#ifdef ENABLE_XDP_INGRESS
+    XDP_DROP
+#else
+    TC_ACT_SHOT
+#endif
+    ;
+}
+
 /*
  * handle_ingress: 入向 ICMP → UDP 转换
  *
@@ -1209,7 +1240,7 @@ int handle_ingress(
   }
 
   try2_ok(parse_headers_ingress(ctx, &ip_type, &l2_len, &ip_hdr_len, &ip_proto, &ip_proto_offset, &ip_end));
-  try2_ok(ip_proto == IPPROTO_ICMP || ip_proto == IPPROTO_ICMPV6 ? 0 : -1);
+  try2_ok(((ip_type == 4 && ip_proto == IPPROTO_ICMP) || (ip_type == 6 && ip_proto == IPPROTO_ICMPV6)) ? 0 : -1);
 
 #ifndef ENABLE_XDP_INGRESS
   // 重新pull 整个以太网+ip头部+icmp/icmp6头部
@@ -1222,6 +1253,11 @@ int handle_ingress(
 
   if (ip_type == 4) {
     redecl_ok(struct iphdr, ipv4, l2_len, ctx);
+    /* 非首片 IPv4 分片不含 ICMP 头，不能把载荷当头部解析；原样放行。 */
+    if (ipv4_is_nonfirst_fragment(ipv4)) {
+      err = xmit_ingress_ok();
+      goto err_cleanup;
+    }
   } else if (ip_type == 6) {
     redecl_ok(struct ipv6hdr, ipv6, l2_len, ctx);
   }
@@ -1285,6 +1321,13 @@ int handle_ingress(
       try2_ok(ipv6_equal(&user->address, &ipv6->saddr) ? 0 : -1, "unrelated client ipv6 address");
     }
 
+    if (ipv4 && ipv4_is_fragment(ipv4)) {
+      TUTU_LOG("drop fragmented ICMP request packet");
+      __sync_fetch_and_add(&cfg->fragmented, 1);
+      __sync_fetch_and_add(&cfg->packets_dropped, 1);
+      return xmit_ingress_drop();
+    }
+
     // 优化：只有发生变化才需要更新user_map
     // icmp_id：客户端更新了icmp_id，此时需要更新
     if (user->icmp_id != icmp_id) {
@@ -1327,7 +1370,13 @@ int handle_ingress(
 
     struct ingress_peer_value *peer_value = try2_p_ok(bpf_map_lookup_elem(&ingress_peer_map, &peer_key),
                                                       "ingress client: unrelated packet");
-    udp_src                               = peer_value->port;
+    if (ipv4 && ipv4_is_fragment(ipv4)) {
+      TUTU_LOG("drop fragmented ICMP reply packet");
+      __sync_fetch_and_add(&cfg->fragmented, 1);
+      __sync_fetch_and_add(&cfg->packets_dropped, 1);
+      return xmit_ingress_drop();
+    }
+    udp_src = peer_value->port;
     udp_dst                               = icmp_seq; // Use ICMP sequence as destination port
   }
 
