@@ -26,14 +26,15 @@ static void reset_args() {
 	cmd_argc = 0;
 }
 
-static void append_arg(char *arg) {
+static int append_arg(char *arg) {
   if (cmd_argc < MAX_ARGS - 1) {
     cmd_argv[cmd_argc++] = arg;
     cmd_argv[cmd_argc] = NULL;
-  } else {
-    log_error("Error: Too many arguments at line %d", script_lineno);
-    free(arg);
+    return 0;
   }
+  log_error("Error: Too many arguments at line %d", script_lineno);
+  free(arg);
+  return -1;
 }
 
 static void execute_cmd() {
@@ -58,7 +59,7 @@ static void execute_cmd() {
 }
 
 %token <sval> WORD STRING
-%token SEMICOLON EOL
+%token SEMICOLON EOL LEX_ERROR
 
 %destructor { free($$); } WORD STRING
 
@@ -90,8 +91,8 @@ args:
   ;
 
 arg:
-  WORD    { append_arg($1); }
-  | STRING  { append_arg($1); }
+  WORD    { if (append_arg($1) != 0) YYERROR; }
+  | STRING  { if (append_arg($1) != 0) YYERROR; }
   ;
 
 %%

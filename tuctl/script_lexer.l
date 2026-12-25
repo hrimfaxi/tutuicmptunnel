@@ -32,7 +32,7 @@ static char *safe_strdup(const char *s) {
    匹配反斜杠，可选的空白，然后是换行。
    动作：什么都不做 (忽略)，从而将下一行连接到当前行。
    ============================================================ */
-\\[ \t]*\n  { /* 忽略：这是续行符 */ }
+\\[ \t]*\r?\n  { /* 忽略：这是续行符 */ }
 
   /* 2. 注释：# 开头直到行尾 (注意：不要吃掉换行符，否则 parser 无法识别命令结束) */
 #[^\n]* { /* 忽略注释内容 */ }
@@ -61,14 +61,14 @@ static char *safe_strdup(const char *s) {
 }
 
   /* 6. 普通单词/参数 */
-[^ \t\n;"]+ {
+[^ \t\r\n;"]+ {
   script_lval.sval = safe_strdup(yytext);
   last_was_terminator = 0;
   return WORD;
 }
 
   /* 7. 忽略空白 */
-[ \t]+ { /* 忽略 */ }
+[ \t\r]+ { /* 忽略 */ }
 
   /* 8. EOF：若最后一行未以 EOL/; 结束，补一个 EOL */
 <<EOF>> {
@@ -79,8 +79,11 @@ static char *safe_strdup(const char *s) {
   return 0; /* EOF */
 }
 
-  /* 9. 错误处理 */
-. { log_error("Unexpected character: %c at line %d", *yytext, yylineno); }
+  /* 9. 错误处理：返回错误 token 让 parser 中止脚本 */
+. {
+  log_error("Unexpected character: %c at line %d", *yytext, yylineno);
+  return LEX_ERROR;
+}
 
 %%
 

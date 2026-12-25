@@ -34,6 +34,8 @@ if(TARGET tuctl)
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_nested.sh $<TARGET_FILE:tuctl>)
   add_test(NAME tuctl_ui
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_tuctl_ui.sh $<TARGET_FILE:tuctl>)
+  add_test(NAME script_parser
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_parser.sh $<TARGET_FILE:tuctl>)
 
   set(uid_map_lexer_c  ${CMAKE_BINARY_DIR}/tuctl/uid_map_lexer.c)
   set(uid_map_parser_c ${CMAKE_BINARY_DIR}/tuctl/uid_map_parser.c)
