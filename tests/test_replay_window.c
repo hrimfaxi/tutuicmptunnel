@@ -1,4 +1,6 @@
+#include <arpa/inet.h>
 #include <errno.h>
+#include <netinet/in.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -83,6 +85,24 @@ int main(void) {
 
   replay_window_free(&rw);
   CHECK(rw.count == 0 && rw.buckets == NULL && rw.fifo_head == NULL);
+
+  /* decrypt_and_validate_packet enforces the output buffer capacity before
+   * touching the ciphertext. */
+  replay_window_free(&rw);
+  CHECK(replay_window_init(&rw, 30, 3) == 0);
+  uint8_t                 pkt[MAX_CT_SIZE] = {0};
+  uint8_t                 out[MAX_PT_SIZE] = {0};
+  unsigned long long      out_len          = 0;
+  struct sockaddr_storage cli              = {0};
+  struct sockaddr_in     *cli4             = (struct sockaddr_in *) &cli;
+
+  cli4->sin_family      = AF_INET;
+  cli4->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  CHECK(decrypt_and_validate_packet(out, 1, &out_len, pkt, MIN_LEN + 10, &rw, "12345678", &cli) == -E2BIG);
+  /* Exactly fitting capacity passes the capacity gate and fails later at the
+   * timestamp window check (zero timestamp), not with -E2BIG. */
+  CHECK(decrypt_and_validate_packet(out, 10, &out_len, pkt, MIN_LEN + 10, &rw, "12345678", &cli) == -EACCES);
+  replay_window_free(&rw);
 
   if (failures) {
     fprintf(stderr, "%d failure(s)\n", failures);

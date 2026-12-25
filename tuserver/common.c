@@ -305,12 +305,15 @@ err_cleanup:
 /**
  * @brief Validates, checks for replay, and decrypts an incoming packet.
  * @param[out] pt_out      Buffer to store the decrypted plaintext.
+ * @param[in]  pt_cap      Capacity of pt_out in bytes.
  * @param[out] pt_len_out  Pointer to store the length of the plaintext.
  * @param[in]  cli         Client address for logging purposes.
- * @return 0 on success, non-zero on any validation/decryption failure.
+ * @return 0 on success, non-zero on any validation/decryption failure
+ *         (-E2BIG when the plaintext does not fit in pt_out).
  */
-int decrypt_and_validate_packet(uint8_t *pt_out, unsigned long long *pt_len_out, const uint8_t *pkt_in, ssize_t pkt_len,
-                                struct replay_window *rwin, const char *psk, const struct sockaddr_storage *cli) {
+int decrypt_and_validate_packet(uint8_t *pt_out, size_t pt_cap, unsigned long long *pt_len_out, const uint8_t *pkt_in,
+                                ssize_t pkt_len, struct replay_window *rwin, const char *psk,
+                                const struct sockaddr_storage *cli) {
   _Static_assert(sizeof(time_t) >= 8, "time_t must be at least 64 bit");
 
   int     err = 0;
@@ -321,6 +324,13 @@ int decrypt_and_validate_packet(uint8_t *pt_out, unsigned long long *pt_len_out,
     try2(addr_to_str(cli, abuf, sizeof(abuf)));
     log_error("drop: short packet from %s", abuf);
     err = -EINVAL;
+    goto err_cleanup;
+  }
+
+  size_t expected_pt_len = (size_t) pkt_len - MIN_LEN;
+  if (expected_pt_len > pt_cap) {
+    log_error("drop: plaintext too large for output buffer (%zu > %zu)", expected_pt_len, pt_cap);
+    err = -E2BIG;
     goto err_cleanup;
   }
 

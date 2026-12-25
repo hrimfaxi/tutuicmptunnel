@@ -272,7 +272,7 @@ retry:;
   }
 
   unsigned long long pt_len = 0;
-  try2(decrypt_and_validate_packet(pt, &pt_len, buf, len, &rwin, a.psk, &cli), "decrypt_and_validate_packet: %s", strret);
+  try2(decrypt_and_validate_packet(pt, sizeof(pt), &pt_len, buf, len, &rwin, a.psk, &cli), "decrypt_and_validate_packet: %s", strret);
 
   {
     char abuf[128];

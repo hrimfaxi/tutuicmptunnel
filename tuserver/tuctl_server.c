@@ -404,7 +404,7 @@ int main(int argc, char **argv) {
       continue;
     }
 
-    if (decrypt_and_validate_packet(pt, &pt_len, buf, len, &rwin, psk, &cli) != 0) {
+    if (decrypt_and_validate_packet(pt, sizeof(pt), &pt_len, buf, len, &rwin, psk, &cli) != 0) {
       continue;
     }
 
