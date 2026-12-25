@@ -106,6 +106,16 @@ sequenceDiagram
 - **Does not modify packet payload content**, nor does it add extra IP headers to packets.
 - Server-side forwarding rules are entirely configured manually by the user via triples (can be invoked via [tuctl](tuctl/README.md) over SSH, or dynamically synchronized using `tuctl_client`).
 
+### 🔒 Security Model (Data Plane)
+
+The data plane of `tutuicmptunnel` — and the Windows client `win32/icmptune` — only performs UDP/ICMP header translation and forwarding (the kernel-module variant additionally offers optional static-key XOR obfuscation):
+
+- **No encryption / confidentiality**: the eBPF implementation does not encrypt or obfuscate payloads. XOR (where available) is obfuscation, not a cipher: it leaks plaintext structure and does not protect against passive observers.
+- **No integrity / authentication**: there is no MAC or tag; tampered ICMP/UDP payloads are forwarded undetected. The only access control is the configured UID/address/port triple.
+- **No replay protection**: a captured ICMP Echo Request/Reply can be replayed and forwarded again; session aging is not a replay defense.
+
+The `XChaCha20-Poly1305` + `Argon2id` + PSK protection described above applies only to the **configuration synchronization** channel (`tuctl_server` / `tuctl_client`). To protect the tunneled traffic itself, run an encrypted upper-layer protocol (for example WireGuard, Hysteria, or xray) over the tunnel.
+
 ---
 
 ## 🔍 Survey Preparation: Step 0

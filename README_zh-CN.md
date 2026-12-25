@@ -106,6 +106,16 @@ sequenceDiagram
 - **不修改数据包负载内容**，也不会在报文中添加额外的 IP 头部。
 - 服务器端转发规则完全由用户手动通过三元组配置（可通过 [tuctl](tuctl/README.md) 经 SSH 调用，或使用 `tuctl_client` 动态同步）。
 
+### 🔒 安全模型（数据面）
+
+`tutuicmptunnel` 的数据面（以及 Windows 客户端 `win32/icmptune`）只负责 UDP/ICMP 头部转换与转发（内核模块版本另外提供可选的静态密钥 XOR 混淆）：
+
+- **无加密 / 无机密性**：eBPF 实现不加密也不混淆负载；XOR（如可用）只是混淆而非加密，会泄漏明文结构，无法抵御被动观察者。
+- **无完整性 / 无认证**：没有 MAC 或 tag，被篡改的 ICMP/UDP 负载会被直接转发而不被发现；唯一的访问控制是配置的 UID/地址/端口三元组。
+- **无重放保护**：截获的 ICMP Echo Request/Reply 可以被重放并再次转发；会话老化不是重放防御。
+
+上文提到的 `XChaCha20-Poly1305` + `Argon2id` + PSK 保护仅适用于**配置同步**通道（`tuctl_server` / `tuctl_client`）。如需保护隧道承载的业务流量本身，请在其上运行带加密的上层协议（例如 WireGuard、Hysteria 或 xray）。
+
 ---
 
 ## 🔍 勘测准备：第 0 步
