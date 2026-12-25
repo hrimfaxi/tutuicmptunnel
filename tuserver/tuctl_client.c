@@ -114,6 +114,11 @@ static int parse_dsl_args(int argc, char **argv, args_t *out) {
     script = "-";
 
   try2(read_script(script, &content, &content_size), "read_script");
+  if (content_size > MAX_PT_SIZE - 1) {
+    log_error("script too large: %zu bytes (max %zu)", content_size, (size_t) (MAX_PT_SIZE - 1));
+    err = -EINVAL;
+    goto err_cleanup;
+  }
   try2(strdup_safe(psk, &psk_dup), "strdup");
   try2(strdup_safe(server, &server_dup), "strdup");
 

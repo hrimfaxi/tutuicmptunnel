@@ -24,6 +24,11 @@ add_test(NAME no_default_secrets
 add_test(NAME systemd_units
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_systemd_units.sh ${CMAKE_SOURCE_DIR})
 
+if(TARGET tuctl_client)
+  add_test(NAME client_script_too_large
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_client_script_limit.sh $<TARGET_FILE:tuctl_client>)
+endif()
+
 if(TARGET tuctl)
   add_test(NAME script_nested
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_nested.sh $<TARGET_FILE:tuctl>)
