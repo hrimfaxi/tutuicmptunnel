@@ -87,6 +87,7 @@ sequenceDiagram
 ### 🆔 UID 机制
 
 - 为区分不同客户端的报文，每个接入服务器的客户端会被分配一个唯一的 `UID`（取值范围 **0 ~ 255**），该 `UID` 对应 `ICMP` 协议的 `code` 字段 —— 因此**每台服务器最多支持 256 个客户端**。
+- ⚠️ **不要使用 `UID 0`**：普通 ICMP Echo Reply 的 `code` 也是 `0`，设置为 UID 0 的客户端可能把发往服务器的普通 ping 回复误当成隧道回包并转成 UDP 注入本机。请使用 **1 ~ 255** 作为 UID。
 - `UID` 仅在每台服务器范围内唯一：客户端可以在不同服务器上使用相同的 `UID`，也可以用不同的 `UID` 接入多台服务器。
   - 例如：将主机 `1.2.3.4:3322` 映射为 `uid 100`，主机 `2.3.4.5:2233` 映射为 `uid 101`。
 
@@ -264,11 +265,11 @@ sudo vim /etc/tutuicmptunnel/uids
 # 格式： UID 主机名 # 可选的注释
 #
 
-0 alice # alice's laptop
-1 bob   # bob's laptop
+42 alice # alice's laptop
+1 bob    # bob's laptop
 ```
 
-设置完成后，`tuctl` 命令中所有需要指定 `UID`（如 `uid 0`）的地方，都可以直接使用主机名（如 `user alice`）替代，管理更加直观。
+设置完成后，`tuctl` 命令中所有需要指定 `UID`（如 `uid 42`）的地方，都可以直接使用主机名（如 `user alice`）替代，管理更加直观。
 
 ### 5️⃣ 客户端：设置系统服务并启用
 

@@ -58,6 +58,8 @@ int parse_uid(const char *input, uint8_t *out_uid) {
   }
 
   *out_uid = (typeof(*out_uid)) tmp;
+  if (tmp == 0)
+    log_warn("UID 0 is not recommended: normal ICMP Echo Reply also uses code 0; use 1-255 instead");
   return err;
 }
 

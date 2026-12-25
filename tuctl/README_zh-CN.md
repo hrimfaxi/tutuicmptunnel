@@ -82,6 +82,9 @@ tuctl server [max-age SECS] [no-fixup]
 
 > 服务器端添加客户端条目。
 
+> [!WARNING]
+> 不要使用 `UID 0`。普通 ICMP Echo Reply 的 `code` 也是 0，UID 0 客户端会把发往服务器的普通 ping 回复也匹配为隧道回包。请使用 `1 ~ 255` 范围内的 UID。
+
 ```text
 tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [comment COMMENT]
 ```

@@ -137,6 +137,7 @@ The local service sends its reply from UDP `9000` to "client public IP:X".
 
 - **Multiple UDP source ports on one client host**: one UID can be shared. Each flow has its own entry in `session_map` keyed by its `sport`; replies carry each flow's own id; client ingress restores the local port via `seq`.
 - **Multiple client devices**: as documented in the WireGuard guide, assign a unique UID per device, because `user_map` stores one address/port/comment configuration per UID.
+- **UID 0**: avoid UID 0. Ordinary ICMP Echo Reply packets also use code 0, so a UID-0 client matches normal ping replies from the server and converts them into UDP; use 1 ~ 255 instead.
 - **NAT rewrites `icmp_id`**: does not affect correctness; the server records the id it sees and uses the same id in replies.
 - **UDP source port 0 / ICMP `seq=0`**: treated as unused/reserved; ingress rejects `seq == 0` and `tuctl` port parsing rejects 0.
 - **IPv4 UDP checksum=0**: legal ("no checksum") and allowed by egress; IPv6 still requires a nonzero checksum.

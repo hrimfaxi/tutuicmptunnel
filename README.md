@@ -87,6 +87,7 @@ sequenceDiagram
 ### 🆔 UID Mechanism
 
 - To distinguish packets from different clients, each client connecting to the server is assigned a unique `UID` (range **0 ~ 255**), which maps to the `code` field of the `ICMP` protocol — therefore **each server supports a maximum of 256 clients**.
+- ⚠️ **Do not use `UID 0`**: ordinary ICMP Echo Reply packets also use `code` 0, so a UID-0 client can mistake normal ping replies from the server for tunnel replies and convert them into local UDP packets. Use a UID in **1 ~ 255** instead.
 - `UID` is only unique within the scope of each server: a client can use the same `UID` on different servers, or use different `UIDs` to connect to multiple servers.
   - For example: map host `1.2.3.4:3322` to `uid 100`, and host `2.3.4.5:2233` to `uid 101`.
 
@@ -264,11 +265,11 @@ File format:
 # Format: UID hostname # optional comment
 #
 
-0 alice # alice's laptop
-1 bob   # bob's laptop
+42 alice # alice's laptop
+1 bob    # bob's laptop
 ```
 
-Once configured, all places in the `tuctl` command that require specifying a `UID` (e.g. `uid 0`) can use the hostname directly (e.g. `user alice`) instead, making management more intuitive.
+Once configured, all places in the `tuctl` command that require specifying a `UID` (e.g. `uid 42`) can use the hostname directly (e.g. `user alice`) instead, making management more intuitive.
 
 ### 5️⃣ Client: Set up systemd service and enable
 

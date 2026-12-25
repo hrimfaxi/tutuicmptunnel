@@ -137,6 +137,7 @@
 
 - **同一台客户端主机多个 UDP 源端口**：可以共用一个 UID。各流在 `session_map` 中按自己的 `sport` 独立记录，回包严格回填各自的 id，客户端入向再按 `seq` 还原到本地端口。
 - **多台客户端设备**：建议按 WireGuard 文档为每台设备分配唯一 UID，因为服务端 `user_map` 每个 UID 只保存一份地址/端口/备注配置。
+- **UID 0**：避免使用 UID 0。普通 ICMP Echo Reply 的 `code` 也是 0，UID 0 客户端会把发往服务器的普通 ping 回复误当成隧道回包转成 UDP；请使用 1 ~ 255。
 - **NAT 改写 `icmp_id`**：不影响正确性；服务端会话按“看到的 id”记录，回包用同一 id。
 - **UDP 源端口 0 / ICMP `seq=0`**：按“未使用/保留”处理，ingress 拒绝 `seq == 0`，`tuctl` 解析端口也拒绝 0。
 - **IPv4 UDP checksum=0**：合法（表示未计算校验和），egress 可正常转成 ICMP；IPv6 仍要求非零校验和。

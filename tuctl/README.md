@@ -82,6 +82,9 @@ tuctl server [max-age SECS] [no-fixup]
 
 > Add a client entry on the server side.
 
+> [!WARNING]
+> Do not use `UID 0`. Ordinary ICMP Echo Reply packets use `code` 0, so a UID-0 client also matches normal ping replies from the server. Use a UID in the range `1 ~ 255` instead.
+
 ```text
 tuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [comment COMMENT]
 ```
