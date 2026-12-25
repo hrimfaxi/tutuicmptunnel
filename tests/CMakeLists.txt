@@ -49,6 +49,11 @@ if(TARGET tuctl)
     ${CMAKE_SOURCE_DIR}/tuctl ${CMAKE_SOURCE_DIR}/bpf ${CMAKE_BINARY_DIR})
   target_link_options(test_dump_timestamp PRIVATE -Wl,--wrap=localtime_r)
   add_test(NAME dump_timestamp COMMAND test_dump_timestamp)
+
+  add_executable(test_client_del_result test_client_del_result.c)
+  target_include_directories(test_client_del_result PRIVATE
+    ${CMAKE_SOURCE_DIR}/tuctl ${CMAKE_SOURCE_DIR}/bpf ${CMAKE_BINARY_DIR})
+  add_test(NAME client_del_result COMMAND test_client_del_result)
 endif()
 
 if(USE_TUCRYPTO AND NOT WIN32)

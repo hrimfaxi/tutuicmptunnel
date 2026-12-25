@@ -651,7 +651,8 @@ int cmd_client_del(int argc, char **argv) {
   }
 
   try2(resolve_ip_addr(family, address, &in6));
-  bool deleted = false;
+  bool found_egress  = false;
+  bool found_ingress = false;
 
   egress_peer_map_fd = try2(bpf_obj_get(EGRESS_PEER_MAP_PATH), _("bpf_obj_get: %s: %s"), EGRESS_PEER_MAP_PATH, strret);
   BPF_MAP_FOREACH(egress_peer_map_fd, struct egress_peer_key, struct egress_peer_value, key, value, {
@@ -660,7 +661,7 @@ int cmd_client_del(int argc, char **argv) {
       if (derr && derr != -ENOENT)
         log_warn("failed to delete egress peer: %s", strerror(-derr));
       else
-        deleted = true;
+        found_egress = true;
       break;
     }
   });
@@ -671,14 +672,21 @@ int cmd_client_del(int argc, char **argv) {
       int derr = bpf_map_delete_elem(ingress_peer_map_fd, &key);
       if (derr && derr != -ENOENT)
         log_warn("failed to delete ingress peer: %s", strerror(-derr));
+      else
+        found_ingress = true;
       break;
     }
   });
 
+  enum tuctl_delete_status status = tuctl_classify_delete(found_egress, found_ingress);
+
   char *uidstr = NULL;
   try2(uid2string(uid, &uidstr, 0), "uid2string: %s", strret);
-  if (deleted)
+  if (status == TUCTL_DELETE_BOTH)
     log_info("client deleted: %s", uidstr);
+  else if (status == TUCTL_DELETE_PARTIAL)
+    log_warn("client peer partially deleted: %s address %s (egress: %s, ingress: %s)", uidstr, address,
+             found_egress ? "deleted" : "not found", found_ingress ? "deleted" : "not found");
   else
     log_info("client peer: %s address %s not found", uidstr, address);
   free(uidstr);
