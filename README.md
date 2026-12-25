@@ -67,6 +67,8 @@ flowchart LR
     GW -. "ICMP Reply" .-> BPF_C
 ```
 
+For a detailed step-by-step description of the UDP ⇄ ICMP data path, see [Communication Flow](docs/communication_flow.md).
+
 Configuration synchronization path (optional, independent of the data plane):
 
 ```mermaid

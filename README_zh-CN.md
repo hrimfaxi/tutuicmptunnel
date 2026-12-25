@@ -67,6 +67,8 @@ flowchart LR
     GW -. "ICMP Reply" .-> BPF_C
 ```
 
+UDP ⇄ ICMP 数据面的详细流程见 [通信流程](docs/communication_flow_zh-CN.md)。
+
 配置同步通路（可选，独立于数据面）：
 
 ```mermaid
