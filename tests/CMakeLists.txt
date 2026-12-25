@@ -72,6 +72,11 @@ if(USE_TUCRYPTO AND NOT WIN32)
   target_link_libraries(test_tucrypto_random PRIVATE tucrypto)
   target_link_options(test_tucrypto_random PRIVATE -Wl,--wrap=get_random_bytes)
   add_test(NAME tucrypto_random COMMAND test_tucrypto_random)
+
+  add_executable(test_tucrypto_memcmp test_tucrypto_memcmp.c)
+  target_include_directories(test_tucrypto_memcmp PRIVATE ${CMAKE_SOURCE_DIR}/tucrypto)
+  target_link_libraries(test_tucrypto_memcmp PRIVATE tucrypto)
+  add_test(NAME tucrypto_memcmp COMMAND test_tucrypto_memcmp)
 endif()
 
 add_executable(test_tuparser test_tuparser.c)

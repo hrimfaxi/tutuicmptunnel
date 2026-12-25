@@ -61,22 +61,14 @@ uint32_t tucrypto_randombytes_uniform(uint32_t upper_bound) {
   return 0;
 }
 
-__attribute__((weak)) void _tuserver_dummy_symbol_to_prevent_memcmp_lto(const unsigned char *b1, const unsigned char *b2,
-                                                                        const size_t len);
-__attribute__((weak)) void _tuserver_dummy_symbol_to_prevent_memcmp_lto(const unsigned char *b1, const unsigned char *b2,
-                                                                        const size_t len) {
-  (void) b1;
-  (void) b2;
-  (void) len;
-}
-
+/* Constant-time comparison: scan every byte without early exit so tag checks
+ * do not leak timing through the first differing position. */
 int tucrypto_memcmp(const void *const b1_, const void *const b2_, size_t len) {
   const unsigned char   *b1 = (const unsigned char *) b1_;
   const unsigned char   *b2 = (const unsigned char *) b2_;
   size_t                 i;
   volatile unsigned char d = 0U;
 
-  _tuserver_dummy_symbol_to_prevent_memcmp_lto(b1, b2, len);
   for (i = 0U; i < len; i++) {
     d |= b1[i] ^ b2[i];
   }
