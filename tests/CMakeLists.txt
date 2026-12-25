@@ -21,6 +21,9 @@ endif()
 add_test(NAME no_default_secrets
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_no_default_secrets.sh ${CMAKE_SOURCE_DIR})
 
+add_test(NAME systemd_units
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_systemd_units.sh ${CMAKE_SOURCE_DIR})
+
 if(TARGET tuctl)
   add_test(NAME script_nested
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_nested.sh $<TARGET_FILE:tuctl>)

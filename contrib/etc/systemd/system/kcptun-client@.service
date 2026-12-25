@@ -6,7 +6,7 @@ After=network.target
 Type=simple
 
 # 载入环境变量（密钥等），systemd 方式
-EnvironmentFile=/etc/default/kcptun-client-%i
+EnvironmentFile=-/etc/default/kcptun-client-%i
 
 # 使用 DynamicUser 提高隔离性
 DynamicUser=yes
