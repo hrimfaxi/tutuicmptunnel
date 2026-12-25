@@ -215,7 +215,9 @@ sudo systemctl enable --now tutuicmptunnel-server@eth0.service  # eth0 为服务
 
 # 可选的 tuctl_server
 sudo cp contrib/etc/systemd/system/tutuicmptunnel-tuctl-server.service /etc/systemd/system/
-sudo vim /etc/systemd/system/tutuicmptunnel-tuctl-server.service  # 修改 psk、端口等
+# 在环境文件中设置 TUTUICMPTUNNEL_PSK（文件权限仅 root 可读）
+sudo install -m 600 /dev/null /etc/default/tutuicmptunnel-tuctl-server
+sudo vim /etc/default/tutuicmptunnel-tuctl-server
 timedatectl | grep "System clock synchronized:"  # 确认系统时间已 NTP 同步
 sudo systemctl daemon-reload
 sudo systemctl enable --now tutuicmptunnel-tuctl-server

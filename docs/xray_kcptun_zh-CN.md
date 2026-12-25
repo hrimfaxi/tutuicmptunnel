@@ -71,7 +71,7 @@ flowchart LR
 # SMUX 版本，一般保持 2 即可
 KCPTUN_SMUXVER=2
 # 加密密钥，建议按下文方法随机生成
-KCPTUN_KEY=LC2N0lx5_Kq6l.6l
+KCPTUN_KEY=replace_with_random_key
 # 回源目标：xray-core 的 inbound 地址
 KCPTUN_TARGET=127.0.0.1:20000
 # kcptun-server 的 UDP 监听端口
@@ -95,7 +95,7 @@ KCPTUN_MTU=1400
 - 可使用以下命令生成 16 字节的随机密钥：
 
 ```bash
-python3 -c "import random, string; print('KCPTUN_KEY=' + ''.join(random.choices(string.ascii_letters + string.digits + '._', k=16)))"
+python3 -c "import secrets, string; print('KCPTUN_KEY=' + ''.join(secrets.choice(string.ascii_letters + string.digits + '._') for _ in range(16)))"
 ```
 
 - 服务端与客户端的 `KCPTUN_KEY` 必须保持一致。
@@ -174,7 +174,7 @@ KCPTUN_DATASHARD=0
 KCPTUN_PARITYSHARD=0
 KCPTUN_CRYPT=xor
 # 与服务端相同的密钥
-KCPTUN_KEY=LC2N0lx5_Kq6l.6l
+KCPTUN_KEY=replace_with_random_key
 KCPTUN_RCVWND=4096
 KCPTUN_SNDWND=256
 KCPTUN_SOCKBUF=16777217

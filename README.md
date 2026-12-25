@@ -215,7 +215,9 @@ sudo systemctl enable --now tutuicmptunnel-server@eth0.service  # eth0 is the se
 
 # Optional tuctl_server
 sudo cp contrib/etc/systemd/system/tutuicmptunnel-tuctl-server.service /etc/systemd/system/
-sudo vim /etc/systemd/system/tutuicmptunnel-tuctl-server.service  # Edit psk, port, etc.
+# Set TUTUICMPTUNNEL_PSK in the environment file (keep it readable only by root)
+sudo install -m 600 /dev/null /etc/default/tutuicmptunnel-tuctl-server
+sudo vim /etc/default/tutuicmptunnel-tuctl-server
 timedatectl | grep "System clock synchronized:"  # Verify system time is NTP synchronized
 sudo systemctl daemon-reload
 sudo systemctl enable --now tutuicmptunnel-tuctl-server

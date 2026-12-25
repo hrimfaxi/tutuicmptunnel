@@ -162,15 +162,16 @@ end
 
 -- 配置部分 ---
 -- 优先使用环境变量，否则使用下面的默认值
+local DEFAULT_STATE_FILE = "/var/run/tutuicmptunnel/ip_state.txt"
 local config = {
   TUTU_UID      = os.getenv("TUTU_UID") or "tutu_client_name",
   HOST          = os.getenv("HOST") or "example.com",
   COMMENT       = os.getenv("COMMENT") or "tutu_client_name",
   PORT          = os.getenv("PORT") or "3322",
   SERVER_PORT   = os.getenv("SERVER_PORT") or "14801",
-  PSK           = os.getenv("PSK") or "testpassword",
-  -- 状态文件路径，推荐放在 /var/tmp 或 /tmp，因为它们在内存中，不会磨损闪存
-  STATE_FILE    = os.getenv("STATE_FILE") or "/var/tmp/tutu_ip_state.txt",
+  PSK           = os.getenv("PSK"),
+  -- 状态文件默认放在仅 root 可访问的 /var/run 目录（内存文件系统，不磨损闪存）
+  STATE_FILE    = os.getenv("STATE_FILE") or DEFAULT_STATE_FILE,
   -- 强制更新时间（秒）
   FORCE_UPDATE_INTERVAL = tonumber(os.getenv("FORCE_UPDATE_INTERVAL") or "3600"),
   -- 获取公网IP的命令。
@@ -220,40 +221,166 @@ local function get_current_public_ip()
   end
 end
 
+local function default_state()
+  return { last_ip = nil, last_update_timestamp = 0 }
+end
+
 -- 读取上一次的状态
-local function read_last_state()
-  local state_file = assert(io.open(config.STATE_FILE, "r"), "无法打开状态文件进行读取，但这通常是正常的，表示首次运行。")
+local function read_last_state(path)
+  path = path or config.STATE_FILE
+  local state_file = io.open(path, "r")
   if not state_file then
     -- 文件不存在，这是第一次运行
-    return { last_ip = nil, last_update_timestamp = 0 }
+    return default_state()
   end
   local ip = state_file:read("*l") or "" -- 读取第一行 (IP)
-  local timestamp = tonumber(state_file:read("*l") or "0") -- 读取第二行 (时间戳)
+  local timestamp = tonumber(state_file:read("*l") or "0") or 0 -- 读取第二行 (时间戳)
   state_file:close()
   return { last_ip = trim(ip), last_update_timestamp = timestamp }
 end
 
--- 写入新的状态
-local function write_new_state(ip_address, timestamp)
-  log("正在更新状态文件: " .. config.STATE_FILE)
-  local state_file = io.open(config.STATE_FILE, "w")
-  if not state_file then
-    log("严重错误: 无法写入状态文件 " .. config.STATE_FILE)
-    return
+-- 检测路径是否为符号链接，避免 root 写入时被重定向到任意文件
+local function is_symlink(path)
+  if nixio.readlink then
+    local target = nixio.readlink(path)
+    if target ~= nil then
+      return true
+    end
   end
-  state_file:write(ip_address .. "\n")
-  state_file:write(timestamp .. "\n")
+  if nixio.lstat then
+    local st = nixio.lstat(path)
+    if st and (st.type == "link" or st.type == "lnk") then
+      return true
+    end
+  end
+  return false
+end
+
+-- 创建默认的 root-only 状态目录，避免 /var/tmp 下的符号链接/FIFO 竞态
+local function ensure_state_dir(path)
+  local dir = path:match("^(.*)/[^/]+$") or "."
+  if dir == "" then
+    dir = "/"
+  end
+  if is_symlink(dir) then
+    log("严重错误: 状态目录是符号链接，拒绝写入: " .. dir)
+    return false
+  end
+  local st = nixio.lstat and nixio.lstat(dir) or nil
+  if not st then
+    local created = nixio.mkdir and nixio.mkdir(dir, 448) -- 0700
+    if not created then
+      log("严重错误: 无法创建状态目录: " .. dir)
+      return false
+    end
+    st = nixio.lstat and nixio.lstat(dir) or nil
+  end
+  if st and st.type and st.type ~= "dir" and st.type ~= "directory" then
+    log("严重错误: 状态目录类型异常: " .. dir)
+    return false
+  end
+  if st and st.uid ~= nil and st.uid ~= 0 then
+    log("严重错误: 状态目录不属于 root: " .. dir)
+    return false
+  end
+  return true
+end
+
+-- 写入新的状态：先写临时文件，再原子替换，避免直接覆盖时跟随符号链接
+local function write_new_state(ip_address, timestamp, path)
+  path = path or config.STATE_FILE
+  log("正在更新状态文件: " .. path)
+  if path == DEFAULT_STATE_FILE and not ensure_state_dir(path) then
+    return false
+  end
+  if is_symlink(path) then
+    log("严重错误: 状态文件是符号链接，拒绝写入: " .. path)
+    return false
+  end
+
+  local pid = 0
+  if nixio.getpid then
+    pid = nixio.getpid() or 0
+  end
+  local stamp = os.time()
+  local tmp_dir, tmp_path
+  for attempt = 0, 9 do
+    local candidate = string.format("%s.tmpdir.%d.%d.%d", path, pid, stamp, attempt)
+    if nixio.mkdir and nixio.mkdir(candidate, 448) then -- 0700：原子创建私有临时目录
+      tmp_dir = candidate
+      tmp_path = candidate .. "/state"
+      break
+    end
+  end
+  if not tmp_dir then
+    log("严重错误: 无法创建临时状态目录 " .. path)
+    return false
+  end
+
+  local function cleanup_tmp()
+    if tmp_path then
+      os.remove(tmp_path)
+    end
+    if tmp_dir then
+      os.remove(tmp_dir)
+    end
+  end
+
+  local state_file = nixio.open and nixio.open(tmp_path, "w", 384) -- 0600
+  if not state_file then
+    cleanup_tmp()
+    log("严重错误: 无法写入临时状态文件 " .. tmp_path)
+    return false
+  end
+  local wrote_ip = state_file:write(ip_address .. "\n")
+  local wrote_ts = wrote_ip and state_file:write(timestamp .. "\n")
   state_file:close()
+  if not wrote_ip or not wrote_ts then
+    cleanup_tmp()
+    log("严重错误: 写入临时状态文件失败 " .. tmp_path)
+    return false
+  end
+
+  local renamed, rename_err = os.rename(tmp_path, path)
+  if not renamed then
+    cleanup_tmp()
+    log("严重错误: 替换状态文件失败 " .. path .. " (" .. tostring(rename_err) .. ")")
+    return false
+  end
+  os.remove(tmp_dir)
+
   log("状态文件更新成功。")
+  return true
 end
 
 local function contains_update(msg, search)
   return string.find(msg, search, 1, true) ~= nil
 end
 
+-- ktuctl 脚本字符串不支持转义，双引号和换行无法安全表达
+local function validate_comment(comment)
+  if comment:find('[\r\n"]') then
+    return false, "COMMENT 不能包含双引号或换行符"
+  end
+  return true
+end
+
+local function build_update_command(current_ip)
+  return string.format(
+    'server-add uid %s address %s port %s comment "%s"\n',
+    config.TUTU_UID, current_ip, config.PORT, config.COMMENT
+  )
+end
+
 -- 执行tutu客户端更新命令
 local function run_update_command(current_ip)
   log("需要更新，正在准备执行命令...")
+
+  local ok_comment, err_comment = validate_comment(config.COMMENT)
+  if not ok_comment then
+    log("错误: " .. err_comment)
+    return false
+  end
 
   local cmd = {
     "/usr/bin/tuctl_client",
@@ -263,10 +390,7 @@ local function run_update_command(current_ip)
     "server", config.HOST,
     "server-port", config.SERVER_PORT,
   }
-  local input_str = string.format(
-    'server-add uid %s address %s port %s comment "%s"\n',
-    config.TUTU_UID, current_ip, config.PORT, config.COMMENT
-  )
+  local input_str = build_update_command(current_ip)
 
   local msg, ok = run_stdin_capture_stdout_stderr(cmd, input_str)
   log("服务器返回: " .. trim(msg))
@@ -281,6 +405,11 @@ local function main()
   local opts = parse_args(arg)
 
   log("--- 开始智能同步Tutu IP (Lua) ---")
+
+  if not config.PSK or config.PSK == "" then
+    log("错误: 必须设置环境变量 PSK")
+    return
+  end
 
   local current_ip = get_current_public_ip()
   if not current_ip then
@@ -332,6 +461,21 @@ local function main()
   log("--- 同步任务完成 ---\n")
 end
 
-main()
+local function is_main_script()
+  local info = debug.getinfo(1, "S")
+  return arg and arg[0] and info and info.source == "@" .. arg[0]
+end
+
+if is_main_script() then
+  main()
+end
+
+return {
+  config = config,
+  validate_comment = validate_comment,
+  build_update_command = build_update_command,
+  read_last_state = read_last_state,
+  write_new_state = write_new_state,
+}
 
 -- vim: set tabstop=2 sw=2 expandtab:

@@ -4,7 +4,9 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/tuctl_server --psk testpassword --port 14801
+EnvironmentFile=-/etc/default/tutuicmptunnel-tuctl-server
+# Set TUTUICMPTUNNEL_PSK=<strong random string> in the environment file above.
+ExecStart=/usr/local/bin/tuctl_server --psk=${TUTUICMPTUNNEL_PSK} --port 14801
 Restart=on-failure
 RestartSec=5
 

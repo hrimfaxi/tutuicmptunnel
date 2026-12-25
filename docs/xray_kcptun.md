@@ -71,7 +71,7 @@ Create the environment variable file `/etc/default/kcptun-server`:
 # SMUX version, usually keep at 2
 KCPTUN_SMUXVER=2
 # Encryption key, recommended to generate randomly using the method below
-KCPTUN_KEY=LC2N0lx5_Kq6l.6l
+KCPTUN_KEY=replace_with_random_key
 # Target: xray-core's inbound address
 KCPTUN_TARGET=127.0.0.1:20000
 # kcptun-server's UDP listening port
@@ -95,7 +95,7 @@ Notes:
 - Use the following command to generate a 16-byte random key:
 
 ```bash
-python3 -c "import random, string; print('KCPTUN_KEY=' + ''.join(random.choices(string.ascii_letters + string.digits + '._', k=16)))"
+python3 -c "import secrets, string; print('KCPTUN_KEY=' + ''.join(secrets.choice(string.ascii_letters + string.digits + '._') for _ in range(16)))"
 ```
 
 - `KCPTUN_KEY` must be consistent between server and client.
@@ -174,7 +174,7 @@ KCPTUN_DATASHARD=0
 KCPTUN_PARITYSHARD=0
 KCPTUN_CRYPT=xor
 # Same key as server
-KCPTUN_KEY=LC2N0lx5_Kq6l.6l
+KCPTUN_KEY=replace_with_random_key
 KCPTUN_RCVWND=4096
 KCPTUN_SNDWND=256
 KCPTUN_SOCKBUF=16777217
