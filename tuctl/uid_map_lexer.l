@@ -14,6 +14,12 @@ static char *safe_strdup(const char *s) {
   }
   return p;
 }
+
+static int eof_eol_sent = 0;
+
+void uid_map_lexer_reset_eof(void) {
+  eof_eol_sent = 0;
+}
 %}
 
 %option prefix="uid_map_lexer_"
@@ -45,6 +51,13 @@ static char *safe_strdup(const char *s) {
 }
 
 \n { return EOL; }
+
+<<EOF>> {
+  if (eof_eol_sent)
+    return 0;
+  eof_eol_sent = 1;
+  return EOL; /* 容忍最后一行没有结尾换行 */
+}
 
 .  { return yytext[0]; /* 返回未知字符以便报错 */ }
 

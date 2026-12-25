@@ -602,8 +602,11 @@ int cmd_client_del(int argc, char **argv) {
   egress_peer_map_fd = try2(bpf_obj_get(EGRESS_PEER_MAP_PATH), _("bpf_obj_get: %s: %s"), EGRESS_PEER_MAP_PATH, strret);
   BPF_MAP_FOREACH(egress_peer_map_fd, struct egress_peer_key, struct egress_peer_value, key, value, {
     if (uid == value.uid && !memcmp(&key.address, &in6, sizeof(in6))) {
-      bpf_map_delete_elem(egress_peer_map_fd, &key);
-      deleted = true;
+      int derr = bpf_map_delete_elem(egress_peer_map_fd, &key);
+      if (derr && derr != -ENOENT)
+        log_warn("failed to delete egress peer: %s", strerror(-derr));
+      else
+        deleted = true;
       break;
     }
   });
@@ -611,7 +614,9 @@ int cmd_client_del(int argc, char **argv) {
   ingress_peer_map_fd = try2(bpf_obj_get(INGRESS_PEER_MAP_PATH), _("bpf_obj_get: %s: %s"), INGRESS_PEER_MAP_PATH, strret);
   BPF_MAP_FOREACH(ingress_peer_map_fd, struct ingress_peer_key, struct ingress_peer_value, key, value, {
     if (uid == key.uid && !memcmp(&key.address, &in6, sizeof(in6))) {
-      bpf_map_delete_elem(ingress_peer_map_fd, &key);
+      int derr = bpf_map_delete_elem(ingress_peer_map_fd, &key);
+      if (derr && derr != -ENOENT)
+        log_warn("failed to delete ingress peer: %s", strerror(-derr));
       break;
     }
   });
@@ -1281,6 +1286,8 @@ extern FILE *script_in;
 extern void  script_lex_destroy(void);
 extern int   script_exit_code;
 
+static bool script_running = false;
+
 int cmd_script(int argc, char **argv) {
   FILE       *fp   = NULL;
   const char *path = "-";
@@ -1288,6 +1295,11 @@ int cmd_script(int argc, char **argv) {
 
   if (help || argc > 2) {
     return print_script_usage(argc, argv), -EINVAL;
+  }
+
+  if (script_running) {
+    log_error(_("nested 'script' command is not supported"));
+    return -EINVAL;
   }
 
   if (argc == 2) {
@@ -1303,7 +1315,9 @@ int cmd_script(int argc, char **argv) {
 
   script_in        = fp;
   script_exit_code = 0;
+  script_running   = true;
   err              = script_parse();
+  script_running   = false;
 
   if (err) {
     log_error("Script execution aborted due to %s.", err == 1 ? "syntax error" : "memory exhaustion");
@@ -1833,7 +1847,9 @@ int main(int argc, char *argv[]) {
   int err, subcmd_pos;
 
   uid_map_init(&uids);
-  try(uid_map_load(&uids, UID_CONFIG_PATH));
+  int uid_err = uid_map_load(&uids, UID_CONFIG_PATH);
+  if (uid_err)
+    log_warn(_("failed to load UID map %s: %s; continuing without it"), UID_CONFIG_PATH, strerror(-uid_err));
 
   try(parse_argument(argc, argv, &subcmd_pos));
 
