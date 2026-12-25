@@ -186,7 +186,7 @@ int main(int argc, char **argv) {
 #endif
   try2(parse_dsl_args(argc, argv, &a));
 
-  replay_window_init(&rwin, a.window, replay_max);
+  try2(replay_window_init(&rwin, a.window, replay_max), "replay_window_init: %s", strret);
   rwin_inited = 1;
 
   uint16_t retries = 0;

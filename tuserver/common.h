@@ -7,7 +7,6 @@
 #include <time.h>
 
 #include "../tucrypto/tucrypto.h"
-#include "list.h"
 #include "network.h"
 
 #define _STR(x) #x
@@ -25,18 +24,25 @@
 #define DEFAULT_WINDOW      30
 #define DEFAULT_REPLAY_MAX  32768
 
-// --- 重放窗口链表 ---
+// --- 重放窗口：哈希表查重 + FIFO 淘汰/过期清理 ---
 struct replay_entry {
-  struct list_head list;
-  time_t           ts;
-  uint8_t          nonce[NONCE_LEN];
+  struct replay_entry *hash_next;
+  struct replay_entry *hash_prev;
+  struct replay_entry *fifo_next;
+  struct replay_entry *fifo_prev;
+  uint32_t             bucket;
+  time_t               ts;
+  uint8_t              nonce[NONCE_LEN];
 };
 
 struct replay_window {
-  uint32_t         window; // 秒
-  uint32_t         max_size;
-  uint32_t         count;
-  struct list_head head;
+  uint32_t             window; // 秒
+  uint32_t             max_size;
+  uint32_t             count;
+  uint32_t             bucket_count;
+  struct replay_entry **buckets;
+  struct replay_entry  *fifo_head;
+  struct replay_entry  *fifo_tail;
 };
 
 struct sockaddr_storage;
@@ -51,7 +57,7 @@ int decrypt_and_validate_packet(uint8_t *pt_out, unsigned long long *pt_len_out,
 void setup_pwhash_memlimit(void);
 
 // 重放相关
-void replay_window_init(struct replay_window *rw, uint32_t window, uint32_t max_size);
+int  replay_window_init(struct replay_window *rw, uint32_t window, uint32_t max_size);
 void replay_window_free(struct replay_window *rw);
 int  replay_check(struct replay_window *rw, time_t ts, const uint8_t nonce[NONCE_LEN]);
 int  replay_add(struct replay_window *rw, time_t ts, const uint8_t nonce[NONCE_LEN]);

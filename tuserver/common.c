@@ -81,49 +81,96 @@ int remove_padding(uint8_t *pt, unsigned long long *pt_len) {
   return 0;
 }
 
-void replay_window_init(struct replay_window *rw, uint32_t window, uint32_t max_size) {
-  rw->window   = window;
-  rw->max_size = max_size;
-  rw->count    = 0;
-  INIT_LIST_HEAD(&rw->head);
+static uint32_t replay_hash_bucket(const struct replay_window *rw, time_t ts, const uint8_t nonce[NONCE_LEN]) {
+  uint64_t       h = 1469598103934665603ULL;
+  const uint8_t *p = (const uint8_t *) &ts;
+
+  for (size_t i = 0; i < sizeof(ts); i++) {
+    h ^= p[i];
+    h *= 1099511628211ULL;
+  }
+  for (size_t i = 0; i < NONCE_LEN; i++) {
+    h ^= nonce[i];
+    h *= 1099511628211ULL;
+  }
+  return (uint32_t) (h ^ (h >> 32)) & (rw->bucket_count - 1);
+}
+
+static bool replay_entry_expired(const struct replay_entry *e, time_t now, uint32_t window) {
+  return e->ts + (time_t) window < now;
+}
+
+static void replay_unlink_entry(struct replay_window *rw, struct replay_entry *e) {
+  if (e->hash_prev)
+    e->hash_prev->hash_next = e->hash_next;
+  else
+    rw->buckets[e->bucket] = e->hash_next;
+  if (e->hash_next)
+    e->hash_next->hash_prev = e->hash_prev;
+
+  if (e->fifo_prev)
+    e->fifo_prev->fifo_next = e->fifo_next;
+  else
+    rw->fifo_head = e->fifo_next;
+  if (e->fifo_next)
+    e->fifo_next->fifo_prev = e->fifo_prev;
+  else
+    rw->fifo_tail = e->fifo_prev;
+
+  rw->count--;
+  free(e);
+}
+
+int replay_window_init(struct replay_window *rw, uint32_t window, uint32_t max_size) {
+  uint32_t bucket_count = 1;
+
+  if (!rw)
+    return -EINVAL;
+
+  memset(rw, 0, sizeof(*rw));
+  if (max_size == 0)
+    return -EINVAL;
+
+  while (bucket_count < max_size) {
+    if (bucket_count > UINT32_MAX / 2)
+      return -EINVAL;
+    bucket_count <<= 1;
+  }
+
+  rw->buckets = calloc(bucket_count, sizeof(*rw->buckets));
+  if (!rw->buckets)
+    return -ENOMEM;
+
+  rw->window       = window;
+  rw->max_size     = max_size;
+  rw->bucket_count = bucket_count;
+  return 0;
 }
 
 void replay_window_free(struct replay_window *rw) {
-  struct list_head *p, *n;
-
-  list_for_each_safe(p, n, &rw->head) {
-    struct replay_entry *e = list_entry(p, struct replay_entry, list);
-
-    list_del(&e->list);
-    free(e);
-  }
-
-  rw->count = 0;
+  while (rw->fifo_head)
+    replay_unlink_entry(rw, rw->fifo_head);
+  free(rw->buckets);
+  memset(rw, 0, sizeof(*rw));
 }
 
 // 返回1=新包，0=重放/过期
 int replay_check(struct replay_window *rw, time_t ts, const uint8_t nonce[NONCE_LEN]) {
-  struct list_head *p, *n;
-  time_t            now = time(NULL);
+  time_t now = time(NULL);
 
+  if (!rw || !rw->buckets)
+    return 0;
   if (llabs(now - ts) > rw->window)
     return 0;
 
-  // 查重
-  list_for_each_safe(p, n, &rw->head) {
-    struct replay_entry *e = list_entry(p, struct replay_entry, list);
+  // 过期清理（按插入顺序从队头移除已过期项，摊还 O(1)）
+  while (rw->fifo_head && replay_entry_expired(rw->fifo_head, now, rw->window))
+    replay_unlink_entry(rw, rw->fifo_head);
 
-    // 过期清理
-    if (e->ts + rw->window < now) {
-      list_del(&e->list);
-      free(e);
-      rw->count--;
-      continue;
-    }
-    // 查重
-    if (e->ts == ts && !tucrypto_memcmp(e->nonce, nonce, NONCE_LEN)) {
+  uint32_t bucket = replay_hash_bucket(rw, ts, nonce);
+  for (struct replay_entry *e = rw->buckets[bucket]; e; e = e->hash_next) {
+    if (e->ts == ts && !tucrypto_memcmp(e->nonce, nonce, NONCE_LEN))
       return 0;
-    }
   }
 
   return 1;
@@ -131,22 +178,45 @@ int replay_check(struct replay_window *rw, time_t ts, const uint8_t nonce[NONCE_
 
 // 加入
 int replay_add(struct replay_window *rw, time_t ts, const uint8_t nonce[NONCE_LEN]) {
-  struct replay_entry *e = malloc(sizeof(*e));
-  if (!e) {
-    return -ENOMEM;
-  }
+  time_t now = time(NULL);
 
-  e->ts = ts;
+  if (!rw || !rw->buckets)
+    return -EINVAL;
+
+  struct replay_entry *e = malloc(sizeof(*e));
+  if (!e)
+    return -ENOMEM;
+
+  e->ts    = ts;
   memcpy(e->nonce, nonce, NONCE_LEN);
-  list_add_tail(&e->list, &rw->head);
+  e->bucket = replay_hash_bucket(rw, ts, nonce);
+
+  e->hash_prev = NULL;
+  e->hash_next = rw->buckets[e->bucket];
+  if (e->hash_next)
+    e->hash_next->hash_prev = e;
+  rw->buckets[e->bucket] = e;
+
+  e->fifo_next = NULL;
+  e->fifo_prev = rw->fifo_tail;
+  if (rw->fifo_tail)
+    rw->fifo_tail->fifo_next = e;
+  else
+    rw->fifo_head = e;
+  rw->fifo_tail = e;
   rw->count++;
 
-  // 控制容量
+  // 控制容量：优先淘汰已过期项；FIFO 头可能是时钟超前的未过期项，
+  // 不能让它挡住后面已过期条目的清理（否则会提前淘汰活跃项）。
   while (rw->count > rw->max_size) {
-    struct replay_entry *old = list_first_entry(&rw->head, struct replay_entry, list);
-    list_del(&old->list);
-    free(old);
-    rw->count--;
+    struct replay_entry *victim = rw->fifo_head;
+    for (struct replay_entry *cur = rw->fifo_head; cur; cur = cur->fifo_next) {
+      if (replay_entry_expired(cur, now, rw->window)) {
+        victim = cur;
+        break;
+      }
+    }
+    replay_unlink_entry(rw, victim);
   }
 
   return 0;

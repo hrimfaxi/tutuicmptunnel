@@ -529,7 +529,7 @@ int main(int argc, char **argv) {
     log_info("Server listen %s, replay window = %ds, max=%d", bindstr, window, replay_max);
   }
 
-  replay_window_init(&rwin, window, replay_max);
+  try2(replay_window_init(&rwin, window, replay_max), "replay_window_init: %s", strret);
   rwin_inited = 1;
 
   rate_limiter_t rl;
