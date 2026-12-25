@@ -44,6 +44,12 @@ int main(void) {
   /* Outside timestamp window is rejected before insertion. */
   CHECK(replay_check(&rw, now - 31, n2) == 0);
   CHECK(replay_check(&rw, now + 31, n2) == 0);
+  CHECK(replay_check(&rw, now - 30, n2) == 1);
+  CHECK(replay_check(&rw, now + 30, n2) == 1);
+
+  /* Extreme attacker-chosen timestamps must be rejected without signed overflow. */
+  CHECK(replay_check(&rw, (time_t) INT64_MAX, n2) == 0);
+  CHECK(replay_check(&rw, (time_t) INT64_MIN, n2) == 0);
 
   /* Capacity eviction: oldest insertion is dropped when > max_size. */
   CHECK(replay_add(&rw, now, n2) == 0);

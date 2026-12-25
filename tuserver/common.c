@@ -1,6 +1,7 @@
 #include "../tucrypto/tucrypto.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -154,13 +155,29 @@ void replay_window_free(struct replay_window *rw) {
   memset(rw, 0, sizeof(*rw));
 }
 
+static uint64_t time_magnitude(time_t t) {
+  if (t >= 0)
+    return (uint64_t) t;
+  return (uint64_t) (-(t + 1)) + 1U; /* avoid overflow for the minimum value */
+}
+
+/* Absolute difference of two signed time_t values without signed overflow. */
+static uint64_t time_distance(time_t a, time_t b) {
+  uint64_t ma = time_magnitude(a);
+  uint64_t mb = time_magnitude(b);
+
+  if ((a < 0) == (b < 0))
+    return ma > mb ? ma - mb : mb - ma;
+  return ma + mb;
+}
+
 // 返回1=新包，0=重放/过期
 int replay_check(struct replay_window *rw, time_t ts, const uint8_t nonce[NONCE_LEN]) {
   time_t now = time(NULL);
 
   if (!rw || !rw->buckets)
     return 0;
-  if (llabs(now - ts) > rw->window)
+  if (time_distance(now, ts) > rw->window)
     return 0;
 
   // 过期清理（按插入顺序从队头移除已过期项，摊还 O(1)）
