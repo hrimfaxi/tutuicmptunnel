@@ -43,6 +43,12 @@ if(TARGET tuctl)
   target_link_libraries(test_uid_map PRIVATE common)
   add_dependencies(test_uid_map tuctl)
   add_test(NAME uid_map COMMAND test_uid_map)
+
+  add_executable(test_dump_timestamp test_dump_timestamp.c)
+  target_include_directories(test_dump_timestamp PRIVATE
+    ${CMAKE_SOURCE_DIR}/tuctl ${CMAKE_SOURCE_DIR}/bpf ${CMAKE_BINARY_DIR})
+  target_link_options(test_dump_timestamp PRIVATE -Wl,--wrap=localtime_r)
+  add_test(NAME dump_timestamp COMMAND test_dump_timestamp)
 endif()
 
 if(USE_TUCRYPTO AND NOT WIN32)
