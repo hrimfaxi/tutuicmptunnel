@@ -196,9 +196,11 @@ if (NOT WIN32)
     set(BPFTOOL_INSTALL_DIR "${BPFTOOL_BUILD_DIR}/root/usr/local/sbin")
     set(BPFTOOL_BIN "${BPFTOOL_INSTALL_DIR}/bpftool")
 
+    # bpftool's bootstrap libbpf strips -Wformat* from HOST_CFLAGS while keeping
+    # -Werror=format-security from distro packaging CFLAGS (makepkg/dpkg).
     add_custom_command(
       OUTPUT ${BPFTOOL_BIN}
-      COMMAND DESTDIR=root $(MAKE) "EXTRA_CFLAGS=-Wno-error"  install
+      COMMAND env -u CFLAGS DESTDIR=root $(MAKE) "EXTRA_CFLAGS=-Wno-error" install
       WORKING_DIRECTORY ${BPFTOOL_BUILD_DIR}
       COMMENT "Building and installing bpftool"
     )
