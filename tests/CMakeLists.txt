@@ -60,12 +60,21 @@ if(TARGET tuctl)
   target_include_directories(test_dump_timestamp PRIVATE
     ${CMAKE_SOURCE_DIR}/tuctl ${CMAKE_SOURCE_DIR}/bpf ${CMAKE_BINARY_DIR})
   target_link_options(test_dump_timestamp PRIVATE -Wl,--wrap=localtime_r)
+  add_dependencies(test_dump_timestamp build_bpf)
   add_test(NAME dump_timestamp COMMAND test_dump_timestamp)
 
   add_executable(test_client_del_result test_client_del_result.c)
   target_include_directories(test_client_del_result PRIVATE
     ${CMAKE_SOURCE_DIR}/tuctl ${CMAKE_SOURCE_DIR}/bpf ${CMAKE_BINARY_DIR})
+  add_dependencies(test_client_del_result build_bpf)
   add_test(NAME client_del_result COMMAND test_client_del_result)
+
+  if(NOT USE_SYSTEM_LIBBPF_BPFTOOL)
+    foreach(tuctl_test test_uid_map test_dump_timestamp test_client_del_result)
+      target_include_directories(${tuctl_test} PRIVATE
+        ${CMAKE_SOURCE_DIR}/libbpf/src/root/usr/include)
+    endforeach()
+  endif()
 endif()
 
 if(USE_TUCRYPTO AND NOT WIN32)
