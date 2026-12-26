@@ -1,0 +1,33 @@
+name: ctest
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y git clang llvm cmake libsodium-dev libelf-dev zlib1g-dev build-essential flex bison lua5.4
+
+      - name: Build and test (libsodium)
+        run: |
+          cmake -S . -B build-libsodium \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_HARDEN_MODE=1
+          cmake --build build-libsodium -j"$(nproc)"
+          ctest --test-dir build-libsodium --output-on-failure
+
+      - name: Build and test (tucrypto)
+        run: |
+          cmake -S . -B build-tucrypto \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_HARDEN_MODE=1 \
+            -DUSE_TUCRYPTO=ON
+          cmake --build build-tucrypto -j"$(nproc)"
+          ctest --test-dir build-tucrypto --output-on-failure
