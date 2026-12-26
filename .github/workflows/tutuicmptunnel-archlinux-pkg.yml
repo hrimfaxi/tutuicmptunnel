@@ -1,5 +1,8 @@
 name: Build Arch Linux Packages
-on: [push]
+on:
+  push:
+    branches: ['**']
+  workflow_call:
 
 jobs:
   build:
@@ -22,13 +25,10 @@ jobs:
           useradd -m builder
           echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 
-      - name: Clone upstream repository
-        run: git clone https://github.com/hrimfaxi/tutuicmptunnel.git tutuicmptunnel
-
       - name: Extract version from CMakeLists.txt
         id: version_step
         run: |
-          VERSION=$(grep -i "project(tutuicmptunnel VERSION" tutuicmptunnel/CMakeLists.txt | sed -n 's/.*VERSION \([^ ]*\).*/\1/p')
+          VERSION=$(grep -i "project(tutuicmptunnel VERSION" CMakeLists.txt | sed -n 's/.*VERSION \([^ ]*\).*/\1/p')
           echo "PACKAGE_VERSION=${VERSION}" >> $GITHUB_ENV
           echo "Version extracted from CMake: ${VERSION}"
 
@@ -36,6 +36,7 @@ jobs:
         run: |
           cp contrib/scripts/PKGBUILD .
           sed -i "s/^pkgver=.*/pkgver=${PACKAGE_VERSION}/" PKGBUILD
+          sed -i "s|git+\${url}|git+\${url}#commit=${GITHUB_SHA}|" PKGBUILD
         env:
           PACKAGE_VERSION: ${{ env.PACKAGE_VERSION }}
 

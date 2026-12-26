@@ -1,0 +1,93 @@
+name: Release
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*'
+      - 'v[0-9]*.[0-9]*'
+
+jobs:
+  test:
+    uses: ./.github/workflows/ctest.yml
+
+  debs:
+    uses: ./.github/workflows/tutuicmptunnel-ubuntu-deb.yml
+
+  archlinux:
+    uses: ./.github/workflows/tutuicmptunnel-archlinux-pkg.yml
+
+  mingw64:
+    uses: ./.github/workflows/tutuicmptunnel-mingw64.yml
+
+  release:
+    needs: [test, debs, archlinux, mingw64]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute changelog range
+        id: range
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PREV="$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*' --match 'v[0-9]*.[0-9]*' "${TAG}^" 2>/dev/null || true)"
+          if [ -n "$PREV" ]; then
+            RANGE="${PREV}..${TAG}"
+          else
+            RANGE="${TAG}"
+          fi
+          echo "changelog range: ${RANGE}"
+          echo "range=${RANGE}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate changelog with git-cliff
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: ${{ steps.range.outputs.range }} --tag ${{ github.ref_name }} --strip header
+        env:
+          OUTPUT: release-notes.md
+
+      - name: Verify release notes
+        run: |
+          cat release-notes.md
+          if ! grep -q '^- ' release-notes.md; then
+            echo "changelog has no entries; check cliff.toml commit parsers" >&2
+            exit 1
+          fi
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Package release assets
+        run: |
+          mkdir -p release-assets
+          for name in \
+            tutuicmptunnel-ubuntu-debs \
+            tutuicmptunnel-archlinux-pkgs \
+            tutuicmptunnel-win32-mingw64-binaries; do
+            if [ ! -d "artifacts/${name}" ] || [ -z "$(ls -A "artifacts/${name}")" ]; then
+              echo "missing or empty artifact directory: artifacts/${name}" >&2
+              exit 1
+            fi
+            (cd "artifacts/${name}" && zip -r "../../release-assets/${name}.zip" .)
+          done
+          ls -lh release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file release-notes.md
+            gh release upload "$TAG" --clobber release-assets/*.zip
+          else
+            gh release create "$TAG" release-assets/*.zip \
+              --title "$TAG" \
+              --notes-file release-notes.md
+          fi

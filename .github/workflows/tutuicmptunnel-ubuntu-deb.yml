@@ -1,5 +1,8 @@
 name: build-debs
-on: [push]
+on:
+  push:
+    branches: ['**']
+  workflow_call:
 
 jobs:
   debs:
@@ -7,13 +10,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          path: tutuicmptunnel
+          submodules: recursive
       - name: Install dependencies
         run: |
           sudo apt-get update -y
           sudo apt-get install -y git clang llvm cmake libsodium-dev dkms libelf-dev build-essential fakeroot debhelper dh-make flex bison
-
-      - name: Clone upstream repository
-        run: git clone https://github.com/hrimfaxi/tutuicmptunnel.git tutuicmptunnel
 
       - name: Create output directory
         run: mkdir -p output
