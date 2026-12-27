@@ -29,6 +29,9 @@ typedef struct {
   u16 id;
   u16 seq;
 } icmp_hdr;
+_Static_assert(sizeof(icmp_hdr) == sizeof(WINDIVERT_UDPHDR), "ICMP and UDP header sizes must match");
+_Static_assert(sizeof(icmp_hdr) == sizeof(WINDIVERT_ICMPHDR), "icmp_hdr and WINDIVERT_ICMPHDR sizes must match");
+_Static_assert(sizeof(icmp_hdr) == sizeof(WINDIVERT_ICMPV6HDR), "icmp_hdr and WINDIVERT_ICMPV6HDR sizes must match");
 
 uint16_t   server_port;
 uint8_t    local_uid;
@@ -262,10 +265,6 @@ DWORD recv_thread(void *arg) {
     // 从 seq 里取出原来的 UDP 目标端口
     UINT16 dst_port = icmp->seq;
 
-    if (packet_len < l4_offset + sizeof(WINDIVERT_UDPHDR)) {
-      // 包太短，不够一个 UDP 头
-      continue;
-    }
     // 复用 ICMP 头所在位置当 UDP 头
     udp = (PWINDIVERT_UDPHDR) icmp;
 
