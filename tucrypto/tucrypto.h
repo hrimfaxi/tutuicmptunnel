@@ -17,6 +17,8 @@ int  tucrypto_memcmp(const void *const b1_, const void *const b2_, size_t len);
 #include "sodium.h"
 
 static inline int tucrypto_randombytes_buf(void *buf, const size_t nbytes) {
+  _Static_assert(_Generic(&randombytes_buf, void (*)(void *, size_t): 1, default: 0),
+                 "randombytes_buf must return void (libsodium >= 1.0.13)");
   randombytes_buf(buf, nbytes);
   return 0;
 }

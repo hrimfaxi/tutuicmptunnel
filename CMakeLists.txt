@@ -228,16 +228,9 @@ endif()
 
 add_subdirectory(common)
 
-# 查找libsodium
-find_path(SODIUM_INCLUDE_DIR sodium.h PATH_SUFFIXES sodium)
-find_library(SODIUM_LIBRARY sodium)
-
-include(FindPackageHandleStandardArgs)
-find_package_handle_standard_args(
-  SODIUM
-  REQUIRED_VARS SODIUM_INCLUDE_DIR SODIUM_LIBRARY
-  FAIL_MESSAGE "Could not find libsodium."
-)
+# 查找libsodium（要求 >= 1.0.13）
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+find_package(SODIUM 1.0.13)
 
 if (SODIUM_FOUND)
   if (USE_TUCRYPTO)
