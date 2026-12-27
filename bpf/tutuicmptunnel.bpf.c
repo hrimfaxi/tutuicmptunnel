@@ -578,13 +578,17 @@ static __always_inline void update_icmp_cksum(struct iphdr *ipv4, struct ipv6hdr
   icmp->checksum = csum_fold(csum);
 }
 
+static __always_inline bool session_is_expired(__u64 age, __u64 now, __u32 max_age) {
+  return !age || now < age || now - age >= max_age;
+}
+
 // 检查并删除过期会话
 static __always_inline int check_age(struct config *cfg, struct session_key *lookup_key, struct session_value *value_ptr) {
   // 检查下age
   __u64 age = value_ptr->age;
   __u64 now = (bpf_ktime_get_ns() / NS_PER_SEC); // 当前时间（秒)
 
-  if (!age || now < age || now - age >= cfg->session_max_age) {
+  if (session_is_expired(age, now, cfg->session_max_age)) {
     // 太老，需要跳过并删除这个key
     TUTU_LOG("session_map entry: age %llu too old: now is %llu", age, now);
     bpf_map_delete_elem(&session_map, lookup_key);
@@ -1308,7 +1312,7 @@ int handle_ingress(
    * 且回包目的端口 0 无效；同时避免处理 ping 的首个 seq=0 包。 */
   try2_ok(icmp_seq != 0 ? 0 : -1);
 
-  struct user_info *user = NULL;
+  __be16 udp_src, udp_dst;
 
   // Check if this is a tunnel packet
   if (cfg->is_server) {
@@ -1319,7 +1323,7 @@ int handle_ingress(
       try_ok(icmp->type == ICMP6_ECHO_REQUEST ? 0 : -1);
     }
     // Find user by UID
-    user = try2_p_ok(bpf_map_lookup_elem(&user_map, &uid), "cannot get user: %u", uid);
+    struct user_info *user = try2_p_ok(bpf_map_lookup_elem(&user_map, &uid), "cannot get user: %u", uid);
 
     // 验证客户端地址与用户配置地址相等
     if (ipv4) {
@@ -1344,23 +1348,18 @@ int handle_ingress(
       __sync_fetch_and_add(&cfg->packets_dropped, 1);
       return xmit_ingress_drop();
     }
+
+    // Server mode
+    // 使用当前包的 icmp_id 作为源端口: nat转换后的值,一定是唯一的
+    udp_src = icmp_id;
+    udp_dst = user->dport;
   } else {
     if (ipv4) {
       try_ok(icmp->type == ICMP_ECHO_REPLY ? 0 : -1);
     } else if (ipv6) {
       try_ok(icmp->type == ICMP6_ECHO_REPLY ? 0 : -1);
     }
-  }
 
-  __be16 udp_src, udp_dst;
-
-  if (cfg->is_server) {
-    try2_ok(user ? 0 : -1, "no user?");
-    // Server mode
-    // 使用当前包的 icmp_id 作为源端口: nat转换后的值,一定是唯一的
-    udp_src = icmp_id;
-    udp_dst = user->dport;
-  } else {
     struct ingress_peer_key peer_key = {
       .uid = icmp->code,
     };
@@ -1383,7 +1382,7 @@ int handle_ingress(
       return xmit_ingress_drop();
     }
     udp_src = peer_value->port;
-    udp_dst                               = icmp_seq; // Use ICMP sequence as destination port
+    udp_dst = icmp_seq; // Use ICMP sequence as destination port
   }
 
   __sync_fetch_and_add(&cfg->packets_processed, 1);
@@ -1548,7 +1547,7 @@ static long gc_foreach_cb(struct bpf_map *map, const void *_key, void *_value, v
   __u64 age = value->age;
   __u64 now = (bpf_ktime_get_ns() / NS_PER_SEC); // 当前时间（秒)
 
-  if (!age || now < age || now - age >= cfg->session_max_age) {
+  if (session_is_expired(age, now, cfg->session_max_age)) {
     // 太老，需要跳过并删除这个key
     TUTU_LOG("gc_foreach_cb: age %llu too old: now is %llu", age, now);
     bpf_map_delete_elem(&session_map, key);

@@ -602,7 +602,6 @@ int cmd_client_del(int argc, char **argv) {
   bool            uid_set             = false;
   int             egress_peer_map_fd  = -1;
   int             ingress_peer_map_fd = -1;
-  int             config_map_fd       = -1;
   struct in6_addr in6;
   int             err       = -EINVAL;
   bool            is_server = false;
@@ -697,8 +696,6 @@ err_cleanup:
     close(ingress_peer_map_fd);
   if (egress_peer_map_fd >= 0)
     close(egress_peer_map_fd);
-  if (config_map_fd >= 0)
-    close(config_map_fd);
 
   return err;
 }
