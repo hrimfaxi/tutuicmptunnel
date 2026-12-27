@@ -12,8 +12,6 @@
 
 #include "try.h"
 
-#define DEFAULT_SERVER "127.0.0.1"
-
 static void close_socket(int sock) {
 #ifdef _WIN32
   closesocket((SOCKET) sock);
@@ -204,7 +202,7 @@ retry:;
   size_t pad_len = pad_u32;
   memset(pad, '#', pad_len);
 
-  size_t cmd_len = (size_t) try2(scnprintf(cmd, sizeof(cmd), "%s", a.script), "scnprintf: %ld", _ret);
+  size_t cmd_len = scnprintf(cmd, sizeof(cmd), "%s", a.script);
   if (cmd_len + pad_len > sizeof(cmd) - 1) {
     pad_len = sizeof(cmd) - 1 - cmd_len;
   }
@@ -216,7 +214,13 @@ retry:;
 
   {
     int off = 0; // 0 = 允许 IPv4-mapped (dual-stack)
-    setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, (const char *) &off, sizeof(off));
+    if (setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, (const char *) &off, sizeof(off)) != 0) {
+#ifdef _WIN32
+      log_warn("setsockopt(IPV6_V6ONLY=0) failed: WSA error=%d", WSAGetLastError());
+#else
+      log_warn("setsockopt(IPV6_V6ONLY=0) failed: %s", strerrno);
+#endif
+    }
   }
 
   struct sockaddr_in6 dst = {

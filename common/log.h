@@ -17,7 +17,7 @@ extern int         log_verbosity;
 #define gettext(text) _(text)
 #define N_(text)      text
 
-#ifdef WIN32
+#ifdef _WIN32
 #define RED    ""
 #define YELLOW ""
 #define GREEN  ""

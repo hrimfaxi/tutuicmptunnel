@@ -104,6 +104,18 @@ int main(void) {
   CHECK(decrypt_and_validate_packet(out, 10, &out_len, pkt, MIN_LEN + 10, &rw, "12345678", &cli) == -EACCES);
   replay_window_free(&rw);
 
+  /* encrypt_and_send_packet must validate/update the replay window before
+   * calling sendto(), so an uninitialized replay window fails with -EINVAL
+   * rather than sending a packet (or failing with -EBADF on fd -1). */
+  {
+    struct replay_window bad_rw = {0};
+#ifdef USE_SODIUM
+    CHECK(sodium_init() >= 0);
+#endif
+    CHECK(encrypt_and_send_packet(-1, (const struct sockaddr *) cli4, sizeof(*cli4), &bad_rw, "12345678", "ping", 4, NULL) ==
+          -EINVAL);
+  }
+
   if (failures) {
     fprintf(stderr, "%d failure(s)\n", failures);
     return 1;

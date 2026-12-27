@@ -274,6 +274,16 @@ int encrypt_and_send_packet(int sock, const struct sockaddr *cli, socklen_t clen
 #error Invalid configuration
 #endif
 
+  err = replay_add(rwin, ts, nonce);
+  if (err) {
+    char abuf[128];
+    if (addr_to_str((const struct sockaddr_storage *) cli, abuf, sizeof(abuf)) == 0)
+      log_error("cannot add to replay list: %s", abuf);
+    else
+      log_error("cannot add to replay list: %s", strerror(-err));
+    goto err_cleanup;
+  }
+
 #ifdef _WIN32
   err = sendto(sock, (void *) packet, packet_len, 0, cli, clen);
 
@@ -284,14 +294,6 @@ int encrypt_and_send_packet(int sock, const struct sockaddr *cli, socklen_t clen
 #else
   try2_e(sendto(sock, packet, packet_len, 0, cli, clen), "sendto: %s", strerrno);
 #endif
-
-  err = replay_add(rwin, ts, nonce);
-  if (err) {
-    char abuf[128];
-    try2(addr_to_str((struct sockaddr_storage *) cli, abuf, sizeof(abuf)));
-    log_error("cannot add to replay list: %s", abuf);
-    goto err_cleanup;
-  }
 
   if (out_packet_len)
     *out_packet_len = packet_len;

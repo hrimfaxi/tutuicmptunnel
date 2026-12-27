@@ -10,14 +10,12 @@
 
 #if defined(_MSC_VER)
 #include <intrin.h>
-#define bswap16 _byteswap_ushort
-#define bswap32 _byteswap_ulong
-#define bswap64 _byteswap_uint64
 #else
+#include <stdlib.h>
+#endif
 #define bswap16 _byteswap_ushort
 #define bswap32 _byteswap_ulong
 #define bswap64 _byteswap_uint64
-#endif
 
 static inline uint64_t htobe64(uint64_t x) {
   return bswap64(x);
