@@ -117,6 +117,11 @@ if(NOT WIN32)
   target_include_directories(test_command_runner PRIVATE ${CMAKE_SOURCE_DIR}/tuserver ${CMAKE_SOURCE_DIR}/common)
   target_link_libraries(test_command_runner PRIVATE common)
   add_test(NAME command_runner COMMAND test_command_runner)
+
+  add_executable(test_read_script test_read_script.c)
+  target_include_directories(test_read_script PRIVATE ${CMAKE_SOURCE_DIR}/common)
+  target_link_libraries(test_read_script PRIVATE common)
+  add_test(NAME read_script COMMAND test_read_script)
 endif()
 
 add_executable(test_token_bucket test_token_bucket.c ${CMAKE_SOURCE_DIR}/tuserver/ratelimiter.c)

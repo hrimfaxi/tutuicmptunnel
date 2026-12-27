@@ -163,7 +163,18 @@ static int set_sock_timeout(int sock, int timeout_sec) {
   blob_len = sizeof(tv);
 #endif
 
-  return setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, blob, blob_len);
+  if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, blob, blob_len) != 0) {
+#ifdef _WIN32
+    int wsa_err = WSAGetLastError();
+    log_error("set_sock_timeout: WSA error=%d", wsa_err);
+    return wsa_err > 0 ? -wsa_err : -EIO;
+#else
+    int saved = errno ? errno : EIO;
+    log_error("set_sock_timeout: %s", strerror(saved));
+    return -saved;
+#endif
+  }
+  return 0;
 }
 
 int main(int argc, char **argv) {
@@ -233,7 +244,7 @@ retry:;
                                &packet_len),
        "encrypt_and_send_packet: %s", strret);
   log_info("sent %zu bytes to %s:%d", packet_len, a.server, a.server_port);
-  try2(set_sock_timeout(sock, timeout), "set_sock_timeout: %s", strret);
+  try2(set_sock_timeout(sock, timeout));
 
   uint8_t                 buf[MAX_CT_SIZE];
   struct sockaddr_storage cli;

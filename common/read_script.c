@@ -71,13 +71,13 @@ int read_script(const char *path, char **out, size_t *out_len) {
   }
 
   fp = try2_p(fopen(path, "rb"), "fopen: %s: %s", path, strret);
-  try2(fseek(fp, 0, SEEK_END), "fseek: %s", strret);
+  try2_e(fseek(fp, 0, SEEK_END), "fseek: %s", strret);
   file_size = file_tell64(fp);
   if (file_size < 0 || file_size > INT32_MAX) {
     err = -EOVERFLOW;
     goto err_cleanup;
   }
-  try2(fseek(fp, 0, SEEK_SET), "fseek: %s", strret);
+  try2_e(fseek(fp, 0, SEEK_SET), "fseek: %s", strret);
 
   size = (size_t) file_size;
   buf  = try2_p(malloc(size + 1), "malloc failed");
