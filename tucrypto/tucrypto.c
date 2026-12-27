@@ -1,5 +1,6 @@
 #include "tucrypto.h"
 #include "argon2.h"
+#include "core.h"
 #include "poly1305-donna.h"
 #include "xchacha20.h"
 
@@ -9,23 +10,15 @@
 #include <string.h>
 #include <time.h>
 
-#ifdef _WIN32
-#include <windows.h>
-
-#include <winbase.h>
-
-static inline void explicit_bzero(void *p, size_t n) {
-  SecureZeroMemory(p, n);
-}
-#endif
-
 int tucrypto_randombytes_buf(void *buf, const size_t nbytes) {
   int ret = get_random_bytes(buf, nbytes);
   return ret < 0 ? ret : 0;
 }
 
 void tucrypto_memzero(void *const pnt, const size_t len) {
-  explicit_bzero(pnt, len);
+  if (!pnt || len == 0)
+    return;
+  secure_wipe_memory(pnt, len);
 }
 
 static inline int random_u32(uint32_t *out) {

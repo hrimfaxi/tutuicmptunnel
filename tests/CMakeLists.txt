@@ -93,6 +93,11 @@ if(USE_TUCRYPTO AND NOT WIN32)
   target_include_directories(test_tucrypto_memcmp PRIVATE ${CMAKE_SOURCE_DIR}/tucrypto)
   target_link_libraries(test_tucrypto_memcmp PRIVATE tucrypto)
   add_test(NAME tucrypto_memcmp COMMAND test_tucrypto_memcmp)
+
+  add_executable(test_tucrypto_memzero test_tucrypto_memzero.c)
+  target_include_directories(test_tucrypto_memzero PRIVATE ${CMAKE_SOURCE_DIR}/tucrypto)
+  target_link_libraries(test_tucrypto_memzero PRIVATE tucrypto)
+  add_test(NAME tucrypto_memzero COMMAND test_tucrypto_memzero)
 endif()
 
 add_executable(test_tuparser test_tuparser.c)
