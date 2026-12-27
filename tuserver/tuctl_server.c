@@ -137,8 +137,9 @@ err_cleanup:
  */
 static int setup_socket(int *sock_out, const char *bind_addr, const char *port, char *bindstr_out, size_t bindstr_len) {
   int              err = 0;
-  struct addrinfo *res = NULL, *rp, hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_PASSIVE};
-  int              sock = -1;
+  struct addrinfo *res = NULL, *rp = NULL, hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_PASSIVE};
+  int              sock     = -1;
+  int              last_err = EADDRNOTAVAIL;
 
   int gai_err = getaddrinfo(bind_addr, port, &hints, &res);
   if (gai_err != 0) {
@@ -150,17 +151,24 @@ static int setup_socket(int *sock_out, const char *bind_addr, const char *port, 
   /* 遍历候选地址，直到成功创建并绑定 socket。 */
   for (rp = res; rp; rp = rp->ai_next) {
     sock = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
-    if (sock == -1)
+    if (sock == -1) {
+      last_err = errno ? errno : EADDRNOTAVAIL;
       continue;
+    }
 
     if (bind(sock, rp->ai_addr, rp->ai_addrlen) == 0)
       break; // 成功绑定
 
+    last_err = errno ? errno : EADDRNOTAVAIL;
     close(sock);
     sock = -1;
   }
 
-  try2(sock != -1 ? 0 : -errno, "cannot create and bind socket: %s", strerror(errno));
+  if (sock == -1 || !rp) {
+    log_error("cannot create and bind socket: %s", strerror(last_err));
+    err = -last_err;
+    goto err_cleanup;
+  }
   try2(addr_to_str((struct sockaddr_storage *) rp->ai_addr, bindstr_out, bindstr_len));
 
   /* 成功后把 socket 所有权交给调用方，避免在统一清理路径中被关闭。 */
