@@ -39,7 +39,7 @@ static int bpf_skb_change_type_entry_handler(struct kretprobe_instance *ri, stru
   params->type = regs->uregs[1];
 #elif defined(__mips__) // o32/n32/n64
   params->skb  = (void *) regs->regs[4];
-  params->type = regs->regs[6];
+  params->type = regs->regs[5];
 #else
   params->skb  = (void *) regs_get_kernel_argument(regs, 0);
   params->type = regs_get_kernel_argument(regs, 1);
