@@ -1569,10 +1569,10 @@ static int detach_tc_bpf(int ifindex, enum bpf_tc_attach_point point) {
     .priority = TC_PRIORITY_DEFAULT,
   };
 
-  try(bpf_tc_detach(&hook, &opts));
-  try(bpf_tc_hook_destroy(&hook));
+  int derr = bpf_tc_detach(&hook, &opts);
+  int herr = bpf_tc_hook_destroy(&hook);
 
-  return 0;
+  return derr ? derr : herr;
 }
 
 #ifdef ENABLE_XDP_INGRESS
@@ -1832,6 +1832,7 @@ int cmd_unload(int argc, char **argv) {
     goto usage;
   }
 
+  int first_err = 0;
   list_for_each_entry(node, &iface_list_head, head) {
     const char *cur_iface = node->name;
     int         ifindex;
@@ -1840,27 +1841,47 @@ int cmd_unload(int argc, char **argv) {
     ifindex = (int) if_nametoindex(cur_iface);
     if (ifindex == 0) {
       log_error("Invalid interface: %s", cur_iface);
-      err = -ENOENT;
-      goto err_cleanup;
+      if (!first_err)
+        first_err = -ENOENT;
+      continue;
     }
 
+    int derr_ing, derr_egr;
 #ifdef ENABLE_XDP_INGRESS
-    try2(detach_xdp(ifindex), _("detach_xdp: %s %s"), "ingress", strret);
+    derr_ing = detach_xdp(ifindex);
 #else
-    try2(detach_tc_bpf(ifindex, BPF_TC_INGRESS), _("detach_tc_bpf: %s %s"), "ingress", strret);
+    derr_ing = detach_tc_bpf(ifindex, BPF_TC_INGRESS);
 #endif
-    try2(detach_tc_bpf(ifindex, BPF_TC_EGRESS), _("detach_tc_bpf: %s %s"), "egress", strret);
+    derr_egr = detach_tc_bpf(ifindex, BPF_TC_EGRESS);
+
+    /* 卸载是尽力而为：-ENOENT/-EINVAL 表示本来就没挂过滤器或 qdisc，不算错误；
+     * 其余失败记警告但不中断，确保后面的接口和 unauto_pin() 都会执行到。 */
+    if (derr_ing && derr_ing != -ENOENT && derr_ing != -EINVAL) {
+      log_warn("Failed to detach ingress on %s: %s", cur_iface, strerror(-derr_ing));
+      if (!first_err)
+        first_err = derr_ing;
+    }
+    if (derr_egr && derr_egr != -ENOENT && derr_egr != -EINVAL) {
+      log_warn("Failed to detach egress on %s: %s", cur_iface, strerror(-derr_egr));
+      if (!first_err)
+        first_err = derr_egr;
+    }
   }
 
-  err = unauto_pin();
-  if (err) {
-    /* 忽略“未找到” */
+  int perr = unauto_pin();
+  if (perr) {
     if (errno == ENOENT) {
-      err = 0;
+      /* pin 目录本来就不存在，忽略 */
+    } else if (errno == ENOTEMPTY) {
+      log_warn("pin directory not empty, left as is: %s", PIN_DIR);
     } else {
       log_error("unauto_pin failed: %s", strerror(errno));
+      if (!first_err)
+        first_err = -errno ? -errno : -EIO;
     }
   }
+
+  err = first_err;
 
 err_cleanup:
   list_for_each_entry_safe(node, tmp_node, &iface_list_head, head) {

@@ -78,6 +78,9 @@ if(TARGET tuctl)
   add_test(NAME client_del_args
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_client_del_args.sh $<TARGET_FILE:tuctl>)
 
+  add_test(NAME unload_unpins
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_unload_unpins.sh $<TARGET_FILE:tuctl>)
+
   add_executable(test_config_counters test_config_counters.c)
   target_include_directories(test_config_counters PRIVATE ${CMAKE_SOURCE_DIR}/common)
   add_test(NAME config_counters COMMAND test_config_counters)
