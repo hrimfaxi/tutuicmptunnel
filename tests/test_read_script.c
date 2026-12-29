@@ -7,6 +7,15 @@
 #include "read_script.h"
 
 static int failures;
+static int inject_short_read;
+
+size_t __real_fread(void *ptr, size_t size, size_t nmemb, FILE *stream);
+
+size_t __wrap_fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
+  if (inject_short_read && nmemb > 0)
+    return __real_fread(ptr, size, nmemb - 1, stream);
+  return __real_fread(ptr, size, nmemb, stream);
+}
 
 #define CHECK(cond)                                                                                                            \
   do {                                                                                                                         \
@@ -16,10 +25,10 @@ static int failures;
     }                                                                                                                          \
   } while (0)
 
-int main(void) {
+static void test_file_limits(void) {
   char   path[]  = "/tmp/test_read_script_XXXXXX";
-  char  *content = NULL;
-  size_t len     = 0;
+  char  *content = (char *) 1;
+  size_t len     = 999;
   int    fd      = mkstemp(path);
 
   CHECK(fd >= 0);
@@ -28,27 +37,124 @@ int main(void) {
     CHECK(write(fd, msg, sizeof(msg) - 1) == (ssize_t) (sizeof(msg) - 1));
     close(fd);
 
-    CHECK(read_script(path, &content, &len) == 0);
+    CHECK(read_script(path, sizeof(msg) - 1, &content, &len) == 0);
     CHECK(len == sizeof(msg) - 1);
     CHECK(content && strcmp(content, msg) == 0);
     free(content);
     content = NULL;
+    len     = 0;
+
+    /* max_size 比实际小 1 字节：应拒绝且不返回部分缓冲 */
+    content = (char *) 1;
+    len     = 999;
+    CHECK(read_script(path, sizeof(msg) - 2, &content, &len) == -EFBIG);
+    CHECK(content == NULL);
+    CHECK(len == 0);
+
+    /* max_size = 0 表示不限制 */
+    CHECK(read_script(path, 0, &content, &len) == 0);
+    CHECK(len == sizeof(msg) - 1);
+    free(content);
+    content = NULL;
+
+    /* 短读（文件长度未变但提前读到 EOF）必须报错而非返回截断脚本 */
+    inject_short_read = 1;
+    CHECK(read_script(path, 0, &content, &len) != 0);
+    CHECK(content == NULL);
+    CHECK(len == 0);
+    inject_short_read = 0;
+
     unlink(path);
   }
 
-  CHECK(read_script("/nonexistent/tutuicmptunnel_missing_script", &content, &len) == -ENOENT);
+  content = (char *) 1;
+  len     = 999;
+  CHECK(read_script("/nonexistent/tutuicmptunnel_missing_script", 0, &content, &len) == -ENOENT);
   CHECK(content == NULL);
+  CHECK(len == 0);
 
   int fds[2];
   CHECK(pipe(fds) == 0);
   if (fds[0] >= 0) {
     char proc_path[64];
     snprintf(proc_path, sizeof(proc_path), "/proc/self/fd/%d", fds[0]);
-    CHECK(read_script(proc_path, &content, &len) == -ESPIPE);
+    CHECK(read_script(proc_path, 0, &content, &len) == -ESPIPE);
     CHECK(content == NULL);
     close(fds[0]);
     close(fds[1]);
   }
+}
+
+/* 用 freopen 重开 stdin 文件描述，避免多次调用间 stdio 内部缓冲残留串扰。 */
+static int run_stdin_case(const char *data, size_t data_len, size_t max_size, int keep_writer_open, char **out,
+                          size_t *out_len) {
+  int fds[2];
+  if (pipe(fds) != 0)
+    return -1;
+  if (write(fds[1], data, data_len) != (ssize_t) data_len) {
+    close(fds[0]);
+    close(fds[1]);
+    return -1;
+  }
+  if (!keep_writer_open)
+    close(fds[1]);
+
+  char proc_path[64];
+  snprintf(proc_path, sizeof(proc_path), "/proc/self/fd/%d", fds[0]);
+  int rc = -1;
+  if (freopen(proc_path, "r", stdin) != NULL)
+    rc = read_script("-", max_size, out, out_len);
+  if (keep_writer_open)
+    close(fds[1]);
+  close(fds[0]);
+  return rc;
+}
+
+static void test_stdin_cases(void) {
+  char   buf[2048];
+  char  *content = NULL;
+  size_t len     = 0;
+
+  memset(buf, 'a', sizeof(buf));
+
+  int saved_stdin = dup(STDIN_FILENO);
+  CHECK(saved_stdin >= 0);
+  if (saved_stdin < 0)
+    return;
+
+  /* 普通短脚本走 stdin 正常读取 */
+  CHECK(run_stdin_case("server\n", 7, 1379, 0, &content, &len) == 0);
+  CHECK(len == 7 && content && strcmp(content, "server\n") == 0);
+  free(content);
+
+  /* 恰好 max_size 字节 + EOF：必须成功，不能因缓冲区满误判超限 */
+  content = NULL;
+  len     = 0;
+  CHECK(run_stdin_case(buf, 1379, 1379, 0, &content, &len) == 0);
+  CHECK(len == 1379 && content && memcmp(content, buf, 1379) == 0);
+  free(content);
+
+  /* 超过 max_size 且写端保持打开（不送 EOF）：应立即返回 -EFBIG 而非阻塞等待 EOF 或继续扩容 */
+  content = (char *) 1;
+  len     = 999;
+  CHECK(run_stdin_case(buf, 1380, 1379, 1, &content, &len) == -EFBIG);
+  CHECK(content == NULL);
+  CHECK(len == 0);
+
+  /* max_size = 0 不限制时照常读完大输入 */
+  content = NULL;
+  len     = 0;
+  CHECK(run_stdin_case(buf, sizeof(buf), 0, 0, &content, &len) == 0);
+  CHECK(len == sizeof(buf));
+  free(content);
+
+  CHECK(dup2(saved_stdin, STDIN_FILENO) >= 0);
+  close(saved_stdin);
+}
+
+int main(void) {
+  test_file_limits();
+  test_stdin_cases();
 
   if (failures) {
     fprintf(stderr, "%d failure(s)\n", failures);
