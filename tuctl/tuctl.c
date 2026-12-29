@@ -1597,6 +1597,7 @@ int cmd_load(int argc, char **argv) {
   struct iface_node *node, *tmp_node;
   int                build_type_map_fd = -1;
   int                link_type         = LINK_AUTODETECT; /* 默认自动探测 */
+  bool               link_type_opt     = false, debug_opt = false;
   int                err               = -EINVAL;
   int                ingress_fd = -1, egress_fd = -1;
 
@@ -1611,10 +1612,13 @@ int cmd_load(int argc, char **argv) {
 
     if (strcasecmp(tok, "debug") == 0) {
       debug = 1;
+      debug_opt = true;
     } else if (strcasecmp(tok, "ethhdr") == 0) {
       link_type = LINK_ETH;
+      link_type_opt = true;
     } else if (strcasecmp(tok, "no-ethhdr") == 0) {
       link_type = LINK_NONE;
+      link_type_opt = true;
     } else if (strcasecmp(tok, "iface") == 0) {
       if (i + 1 >= argc) {
         log_error("\"iface\" keyword needs an argument.");
@@ -1641,37 +1645,32 @@ int cmd_load(int argc, char **argv) {
   }
 
   if (!already_pinned()) {
-#if LIBBPF_VERSION_GEQ(0, 6)
-    struct bpf_program *egress = NULL, *ingress = NULL;
-#endif
-
     fprintf(stderr, "loading %s BPF program into the kernel\n", debug ? "debug" : "release");
 
-    if (debug)
-      bpf_debug = try2_p(tutuicmptunnel_debug__open_and_load(), _("Failed to open and load BPF skeleton: %s"), strret);
-    else
-      bpf = try2_p(tutuicmptunnel__open_and_load(), _("Failed to open and load BPF skeleton: %s"), strret);
+    /* link_type 与 BPF_F_ANY_ALIGNMENT 必须在 load 之前设置：
+     * load 时 libbpf 会把 .data 初值写入内核 map，而 load 后 set_flags 会返回 -EBUSY。 */
+    if (debug) {
+      bpf_debug = try2_p(tutuicmptunnel_debug__open(), _("Failed to open BPF skeleton: %s"), strret);
+      bpf_debug->data->link_type = link_type;
+#if LIBBPF_VERSION_GEQ(0, 6)
+      try2(bpf_program__set_flags(bpf_debug->progs.handle_egress, BPF_F_ANY_ALIGNMENT), _("set BPF_F_ANY_ALIGNMENT: %s"),
+           strret);
+      try2(bpf_program__set_flags(bpf_debug->progs.handle_ingress, BPF_F_ANY_ALIGNMENT), _("set BPF_F_ANY_ALIGNMENT: %s"),
+           strret);
+#endif
+      try2(tutuicmptunnel_debug__load(bpf_debug), _("Failed to load BPF skeleton: %s"), strret);
+    } else {
+      bpf = try2_p(tutuicmptunnel__open(), _("Failed to open BPF skeleton: %s"), strret);
+      bpf->data->link_type = link_type;
+#if LIBBPF_VERSION_GEQ(0, 6)
+      try2(bpf_program__set_flags(bpf->progs.handle_egress, BPF_F_ANY_ALIGNMENT), _("set BPF_F_ANY_ALIGNMENT: %s"), strret);
+      try2(bpf_program__set_flags(bpf->progs.handle_ingress, BPF_F_ANY_ALIGNMENT), _("set BPF_F_ANY_ALIGNMENT: %s"), strret);
+#endif
+      try2(tutuicmptunnel__load(bpf), _("Failed to load BPF skeleton: %s"), strret);
+    }
 
     fprintf(stderr, "link type set to %s.\n", link_type_str(link_type));
 
-    if (debug) {
-      bpf_debug->data->link_type = link_type;
-#if LIBBPF_VERSION_GEQ(0, 6)
-      egress  = bpf_debug->progs.handle_egress;
-      ingress = bpf_debug->progs.handle_ingress;
-#endif
-    } else {
-      bpf->data->link_type = link_type;
-#if LIBBPF_VERSION_GEQ(0, 6)
-      egress  = bpf->progs.handle_egress;
-      ingress = bpf->progs.handle_ingress;
-#endif
-    }
-
-#if LIBBPF_VERSION_GEQ(0, 6)
-    bpf_program__set_flags(egress, BPF_F_ANY_ALIGNMENT);
-    bpf_program__set_flags(ingress, BPF_F_ANY_ALIGNMENT);
-#endif
     if (debug)
       try2(auto_pin_debug(bpf_debug), _("auto_pin_debug: %s"), strret);
     else
@@ -1679,6 +1678,12 @@ int cmd_load(int argc, char **argv) {
 
     build_type_map_fd = try2(bpf_obj_get(BUILD_TYPE_MAP_PATH), _("bpf_obj_get: %s: %s"), BUILD_TYPE_MAP_PATH, strret);
     try2(set_build_type_map(build_type_map_fd, debug), "set build type map: %s", strret);
+  } else {
+    if (debug_opt || link_type_opt)
+      log_warn("BPF programs already pinned; ignoring specified %s%soptions (unload first to change them)",
+               debug_opt ? "debug " : "", link_type_opt ? "ethhdr/no-ethhdr " : "");
+    else
+      log_info("BPF programs already pinned; skipping program load");
   }
 
   ingress_fd = try2(bpf_obj_get(HANDLE_INGRESS_PATH), _("bpf_obj_get: %s: %s"), HANDLE_INGRESS_PATH, strret);
