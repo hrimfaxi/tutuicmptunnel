@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,12 +9,22 @@
 
 static int failures;
 static int inject_short_read;
+static int inject_eof_short_read;
 
 size_t __real_fread(void *ptr, size_t size, size_t nmemb, FILE *stream);
 
 size_t __wrap_fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
   if (inject_short_read && nmemb > 0)
     return __real_fread(ptr, size, nmemb - 1, stream);
+  if (inject_eof_short_read && nmemb > 0) {
+    char dummy;
+    size_t n = __real_fread(ptr, size, nmemb, stream);
+    if (n == nmemb) {
+      __real_fread(&dummy, 1, 1, stream); /* 读到 EOF，置上 feof 标志 */
+      return n - 1;
+    }
+    return n;
+  }
   return __real_fread(ptr, size, nmemb, stream);
 }
 
@@ -51,7 +62,7 @@ static void test_file_limits(void) {
     CHECK(content == NULL);
     CHECK(len == 0);
 
-    /* max_size = 0 表示不限制 */
+    /* max_size = 0 使用默认 128 MiB 上限，不再限制 1379 字节 */
     CHECK(read_script(path, 0, &content, &len) == 0);
     CHECK(len == sizeof(msg) - 1);
     free(content);
@@ -63,6 +74,25 @@ static void test_file_limits(void) {
     CHECK(content == NULL);
     CHECK(len == 0);
     inject_short_read = 0;
+
+    /* 提前 EOF 导致的短读（feof 分支）同样报 -EIO */
+    inject_eof_short_read = 1;
+    CHECK(read_script(path, 0, &content, &len) == -EIO);
+    CHECK(content == NULL);
+    CHECK(len == 0);
+    inject_eof_short_read = 0;
+
+    /* 稀疏文件验证 128 MiB 默认上限与超过 128 MiB 的 max_size 收敛 */
+    int wfd = open(path, O_WRONLY);
+    CHECK(wfd >= 0 && ftruncate(wfd, (off_t) READ_SCRIPT_MAX_SIZE + 1) == 0);
+    if (wfd >= 0)
+      close(wfd);
+    content = (char *) 1;
+    len     = 999;
+    CHECK(read_script(path, 0, &content, &len) == -EFBIG);
+    CHECK(content == NULL && len == 0);
+    CHECK(read_script(path, READ_SCRIPT_MAX_SIZE * 2, &content, &len) == -EFBIG);
+    CHECK(content == NULL && len == 0);
 
     unlink(path);
   }
@@ -111,11 +141,13 @@ static int run_stdin_case(const char *data, size_t data_len, size_t max_size, in
 }
 
 static void test_stdin_cases(void) {
-  char   buf[2048];
-  char  *content = NULL;
-  size_t len     = 0;
+  char        small[2048];
+  char       *big         = NULL;
+  char       *content     = NULL;
+  size_t      len         = 0;
+  const size_t limits[]   = { 4095, 4096, 4097 };
 
-  memset(buf, 'a', sizeof(buf));
+  memset(small, 'a', sizeof(small));
 
   int saved_stdin = dup(STDIN_FILENO);
   CHECK(saved_stdin >= 0);
@@ -130,23 +162,44 @@ static void test_stdin_cases(void) {
   /* 恰好 max_size 字节 + EOF：必须成功，不能因缓冲区满误判超限 */
   content = NULL;
   len     = 0;
-  CHECK(run_stdin_case(buf, 1379, 1379, 0, &content, &len) == 0);
-  CHECK(len == 1379 && content && memcmp(content, buf, 1379) == 0);
+  CHECK(run_stdin_case(small, 1379, 1379, 0, &content, &len) == 0);
+  CHECK(len == 1379 && content && memcmp(content, small, 1379) == 0);
   free(content);
 
   /* 超过 max_size 且写端保持打开（不送 EOF）：应立即返回 -EFBIG 而非阻塞等待 EOF 或继续扩容 */
   content = (char *) 1;
   len     = 999;
-  CHECK(run_stdin_case(buf, 1380, 1379, 1, &content, &len) == -EFBIG);
+  CHECK(run_stdin_case(small, 1380, 1379, 1, &content, &len) == -EFBIG);
   CHECK(content == NULL);
   CHECK(len == 0);
 
-  /* max_size = 0 不限制时照常读完大输入 */
+  /* max_size = 0 使用默认 128 MiB 上限：大于初始 4096 容量及大于 1379 的脚本均可正常读完 */
   content = NULL;
   len     = 0;
-  CHECK(run_stdin_case(buf, sizeof(buf), 0, 0, &content, &len) == 0);
-  CHECK(len == sizeof(buf));
-  free(content);
+  big     = malloc(10000);
+  CHECK(big != NULL);
+  if (big) {
+    memset(big, 'b', 10000);
+    CHECK(run_stdin_case(big, 10000, 0, 0, &content, &len) == 0);
+    CHECK(len == 10000 && content && memcmp(content, big, 10000) == 0);
+    free(content);
+  }
+
+  /* 覆盖初始容量 4096 附近的倍增 + realloc 扩容与 max_read 截断路径 */
+  for (size_t i = 0; big && i < sizeof(limits) / sizeof(limits[0]); ++i) {
+    size_t m = limits[i];
+    content  = NULL;
+    len      = 0;
+    CHECK(run_stdin_case(big, m, m, 0, &content, &len) == 0);
+    CHECK(len == m && content && memcmp(content, big, m) == 0);
+    free(content);
+
+    content = (char *) 1;
+    len     = 999;
+    CHECK(run_stdin_case(big, m + 1, m, 1, &content, &len) == -EFBIG);
+    CHECK(content == NULL && len == 0);
+  }
+  free(big);
 
   CHECK(dup2(saved_stdin, STDIN_FILENO) >= 0);
   close(saved_stdin);

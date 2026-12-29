@@ -46,14 +46,14 @@ static int read_stdin_script(size_t max_size, char **out, size_t *out_len) {
   size_t size = 0;
   /* 缓冲最多允许存 max_size + 1 字节：第 max_size+1 个字节一旦出现即可判定超限，
    * 恰好 max_size 字节时也能靠下一次 fread 返回 0（EOF）正常结束。 */
-  size_t max_read = max_size ? max_size + 1 : 0;
+  size_t max_read = max_size + 1;
   size_t cap      = 4096;
 
   *out = NULL;
   if (out_len)
     *out_len = 0;
 
-  if (max_read && cap > max_read)
+  if (cap > max_read)
     cap = max_read;
 
   for (buf = try2_p(malloc(cap + 1), "malloc failed");; size += n) {
@@ -61,7 +61,7 @@ static int read_stdin_script(size_t max_size, char **out, size_t *out_len) {
       size_t new_cap = cap * 2;
       char  *tmp;
 
-      if (max_read && size == max_read) {
+      if (size == max_read) {
         err = -EFBIG;
         log_error("script too large: > %zu bytes (max %zu)", max_size, max_size);
         goto err_cleanup;
@@ -70,7 +70,7 @@ static int read_stdin_script(size_t max_size, char **out, size_t *out_len) {
         err = -EOVERFLOW;
         goto err_cleanup;
       }
-      if (max_read && new_cap > max_read)
+      if (new_cap > max_read)
         new_cap = max_read;
       tmp = try2_p(realloc(buf, new_cap + 1), "realloc failed");
       buf = tmp;
@@ -101,8 +101,13 @@ int read_script(const char *path, size_t max_size, char **out, size_t *out_len) 
   size_t  size = 0;
   int64_t file_size;
 
-  if (max_size == SIZE_MAX)
-    max_size = SIZE_MAX - 1;
+  if (out)
+    *out = NULL;
+  if (out_len)
+    *out_len = 0;
+
+  if (max_size == 0 || max_size > READ_SCRIPT_MAX_SIZE)
+    max_size = READ_SCRIPT_MAX_SIZE;
 
   if (!strcmp(path, "-"))
     return read_stdin_script(max_size, out, out_len);
@@ -114,7 +119,7 @@ int read_script(const char *path, size_t max_size, char **out, size_t *out_len) 
     err = -EOVERFLOW;
     goto err_cleanup;
   }
-  if (max_size && (uint64_t) file_size > max_size) {
+  if ((uint64_t) file_size > max_size) {
     err = -EFBIG;
     log_error("script too large: %zu bytes (max %zu)", (size_t) file_size, max_size);
     goto err_cleanup;
