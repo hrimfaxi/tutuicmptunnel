@@ -1489,6 +1489,7 @@ err_cleanup:
 
 struct iface_node {
   char             name[IFNAMSIZ];
+  bool             attached; // 本次 cmd_load 是否已成功挂载 ingress+egress（用于失败回滚）
   struct list_head head;
 };
 
@@ -1499,6 +1500,7 @@ static int add_iface(struct list_head *iface_list_head, const char *iface) {
     return -ENOMEM;
 
   snprintf(new_iface->name, sizeof(new_iface->name), "%s", iface);
+  new_iface->attached = false;
   list_add_tail(&new_iface->head, iface_list_head);
   return 0;
 }
@@ -1577,30 +1579,39 @@ static int detach_tc_bpf(int ifindex, enum bpf_tc_attach_point point) {
 
 #ifdef ENABLE_XDP_INGRESS
 static int attach_xdp(int ifindex, int prog_fd) {
-  // XDP_FLAGS_UPDATE_IF_NOEXIST: 只有当没有 XDP 程序时才挂载
-  // XDP_FLAGS_SKB_MODE: 通用模式 (Generic/SKB mode)，兼容性好但性能稍差
-  // XDP_FLAGS_DRV_MODE: 驱动模式 (Native mode)，性能极高，需要网卡支持
-
-  // 建议默认尝试驱动模式，失败则回退到 SKB 模式，或者直接让内核自动选择 (0)
-  int flags = 0;
-
-  int err = bpf_xdp_attach(ifindex, prog_fd, flags, NULL);
+  // 优先尝试原生驱动模式（XDP_FLAGS_DRV_MODE），不支持原生 XDP 的网卡（如部分无线网卡）
+  // 回退到通用 SKB 模式（XDP_FLAGS_SKB_MODE）。libbpf bpf_xdp_attach 本身不做模式回退。
+  int err = bpf_xdp_attach(ifindex, prog_fd, XDP_FLAGS_DRV_MODE, NULL);
   if (err) {
-    fprintf(stderr, "XDP attach failed: %d\n", err);
-    return err;
+    log_warn("XDP driver-mode attach failed (%s), trying generic SKB mode", strerror(-err));
+    err = bpf_xdp_attach(ifindex, prog_fd, XDP_FLAGS_SKB_MODE, NULL);
+    if (err) {
+      log_error("XDP attach failed in both driver and generic SKB modes: %s", strerror(-err));
+      return err;
+    }
+    log_info("XDP attached in generic SKB mode");
   }
   return 0;
 }
 
 static int detach_xdp(int ifindex) {
-  int flags = 0;
-  // 传入 -1 作为 fd 表示卸载
-  int err = bpf_xdp_attach(ifindex, -1, flags, NULL);
-  if (err) {
-    fprintf(stderr, "XDP detach failed: %d\n", err);
-    return err;
-  }
-  return 0;
+  // 卸载时可能处于 DRV/SKB 或旧版 flags=0 模式，逐一尝试，任一成功即视为已解挂。
+  int e1 = bpf_xdp_detach(ifindex, XDP_FLAGS_SKB_MODE, NULL);
+  int e2 = bpf_xdp_detach(ifindex, XDP_FLAGS_DRV_MODE, NULL);
+  int e3 = bpf_xdp_detach(ifindex, 0, NULL);
+  return (!e1 || !e2 || !e3) ? 0 : e3;
+}
+
+static void detach_ingress_iface(int ifindex) {
+  int err = detach_xdp(ifindex);
+  if (err && err != -ENOENT && err != -EINVAL)
+    log_warn("Failed to detach XDP ingress: %s", strerror(-err));
+}
+#else
+static void detach_ingress_iface(int ifindex) {
+  int err = detach_tc_bpf(ifindex, BPF_TC_INGRESS);
+  if (err && err != -ENOENT && err != -EINVAL)
+    log_warn("Failed to detach ingress: %s", strerror(-err));
 }
 #endif
 
@@ -1640,6 +1651,7 @@ int cmd_load(int argc, char **argv) {
   bool               link_type_opt     = false, debug_opt = false;
   int                err               = -EINVAL;
   int                ingress_fd = -1, egress_fd = -1;
+  bool               pinned_by_us      = false;
 
   if (help)
     goto usage;
@@ -1711,6 +1723,8 @@ int cmd_load(int argc, char **argv) {
 
     fprintf(stderr, "link type set to %s.\n", link_type_str(link_type));
 
+    // 标记本次尝试 pin，若后续 auto_pin 或 attach 中途失败，err_cleanup 会回收本次 pin，避免残留半挂载状态
+    pinned_by_us = true;
     if (debug)
       try2(auto_pin_debug(bpf_debug), _("auto_pin_debug: %s"), strret);
     else
@@ -1729,7 +1743,8 @@ int cmd_load(int argc, char **argv) {
   ingress_fd = try2(bpf_obj_get(HANDLE_INGRESS_PATH), _("bpf_obj_get: %s: %s"), HANDLE_INGRESS_PATH, strret);
   egress_fd  = try2(bpf_obj_get(HANDLE_EGRESS_PATH), _("bpf_obj_get: %s: %s"), HANDLE_EGRESS_PATH, strret);
 
-  /* 针对每个 iface 做 tc 配置并挂载 BPF */
+  /* 针对每个 iface 做 tc/xdp 配置并挂载 BPF；任一接口失败则整体回滚本次已挂载项并返回非零 */
+  int first_attach_err = 0;
   list_for_each_entry(node, &iface_list_head, head) {
     const char *cur_iface = node->name;
     int         ifindex;
@@ -1738,28 +1753,64 @@ int cmd_load(int argc, char **argv) {
     ifindex = (int) if_nametoindex(cur_iface);
     if (ifindex == 0) {
       log_error("Invalid interface: %s", cur_iface);
+      if (!first_attach_err)
+        first_attach_err = -ENOENT;
       continue;
     }
 
 #ifdef ENABLE_XDP_INGRESS
-    err = attach_xdp(ifindex, ingress_fd);
+    int ierr = attach_xdp(ifindex, ingress_fd);
 #else
-    err = attach_tc_bpf(ifindex, ingress_fd, BPF_TC_INGRESS);
+    int ierr = attach_tc_bpf(ifindex, ingress_fd, BPF_TC_INGRESS);
 #endif
-    if (err) {
-      log_error("Failed to attach ingress on %s: %s", cur_iface, strerror(-err));
+    if (ierr) {
+      log_error("Failed to attach ingress on %s: %s", cur_iface, strerror(-ierr));
+      if (!first_attach_err)
+        first_attach_err = ierr;
       continue;
     }
 
-    err = attach_tc_bpf(ifindex, egress_fd, BPF_TC_EGRESS);
-    if (err) {
-      log_error("Failed to attach egress on %s: %s", cur_iface, strerror(-err));
+    ierr = attach_tc_bpf(ifindex, egress_fd, BPF_TC_EGRESS);
+    if (ierr) {
+      log_error("Failed to attach egress on %s: %s", cur_iface, strerror(-ierr));
+      // 只回滚本接口刚挂上的 ingress，不碰可能预先存在的 egress
+      detach_ingress_iface(ifindex);
+      if (!first_attach_err)
+        first_attach_err = ierr;
       continue;
     }
+
+    node->attached = true;
+  }
+
+  if (first_attach_err) {
+    err = first_attach_err;
+    goto err_cleanup;
   }
 
   err = 0;
 err_cleanup:
+  if (err != 0 && pinned_by_us) {
+    // 失败回滚仅针对本次全新加载（pinned_by_us）：拆除本次成功挂载的接口并解掉本次 pin。
+    // already_pinned() 分支复用既有部署，即使本次挂载部分失败也不拆已有接口，避免误伤正在运行的业务。
+    list_for_each_entry(node, &iface_list_head, head) {
+      if (!node->attached)
+        continue;
+      int ifindex = (int) if_nametoindex(node->name);
+      if (ifindex == 0)
+        continue;
+      detach_ingress_iface(ifindex);
+      int derr = detach_tc_bpf(ifindex, BPF_TC_EGRESS);
+      if (derr && derr != -ENOENT && derr != -EINVAL)
+        log_warn("Rollback: failed to detach egress on %s: %s", node->name, strerror(-derr));
+      node->attached = false;
+    }
+    if (pinned_by_us) {
+      int perr = unauto_pin();
+      if (perr && errno != ENOENT && errno != ENOTEMPTY)
+        log_warn("Rollback: failed to remove partial pins: %s", strerror(errno));
+    }
+  }
   if (egress_fd >= 0)
     close(egress_fd);
   if (ingress_fd >= 0)
