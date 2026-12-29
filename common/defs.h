@@ -140,6 +140,14 @@ struct config {
   __u8  is_server;
 };
 
+/* 更新配置时保留 BPF 侧用 __sync_fetch_and_add 维护的统计计数器，避免整值覆盖把它们清零。 */
+static inline void config_preserve_counters(struct config *dst, const struct config *cur) {
+  dst->packets_processed = cur->packets_processed;
+  dst->packets_dropped   = cur->packets_dropped;
+  dst->fragmented        = cur->fragmented;
+  dst->gso               = cur->gso;
+}
+
 /*
  * gc_switch: 控制 BPF 侧 session_map 垃圾回收定时器
  * - enabled: 1 允许 GC 继续调度；0 则停止并退出

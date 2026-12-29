@@ -101,9 +101,16 @@ static int get_build_type_map(int fd, uint32_t *build_type) {
 }
 
 static int set_config_map(int fd, const struct config *cfg) {
-  uint32_t key = 0;
+  uint32_t      key  = 0;
+  struct config cur;
+  struct config next = *cfg;
 
-  return bpf_map_update_elem(fd, &key, cfg, 0);
+  /* 读-改-写：保留 BPF 侧累计的统计计数器。lookup 失败（如无旧值/非法 fd）时直接按原值写入，
+   * 若 fd 非法后续 update 仍会失败并返回错误。 */
+  if (bpf_map_lookup_elem(fd, &key, &cur) == 0)
+    config_preserve_counters(&next, &cur);
+
+  return bpf_map_update_elem(fd, &key, &next, 0);
 }
 
 #ifndef DISABLE_BPF_TIMER

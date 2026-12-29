@@ -72,6 +72,10 @@ if(TARGET tuctl)
   add_dependencies(test_client_del_result build_bpf)
   add_test(NAME client_del_result COMMAND test_client_del_result)
 
+  add_executable(test_config_counters test_config_counters.c)
+  target_include_directories(test_config_counters PRIVATE ${CMAKE_SOURCE_DIR}/common)
+  add_test(NAME config_counters COMMAND test_config_counters)
+
   if(NOT USE_SYSTEM_LIBBPF_BPFTOOL)
     foreach(tuctl_test test_uid_map test_dump_timestamp test_client_del_result)
       target_include_directories(${tuctl_test} PRIVATE
