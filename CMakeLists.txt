@@ -135,6 +135,14 @@ if (NOT WIN32)
     list(APPEND BPF_ARCH_PARAM DISABLE_BPF_TIMER=1)
   endif()
 
+  # 传给 make 前把 CMake 任意真值（ON/TRUE/YES/on/1...）统一归一化为 1/0，
+  # 避免 CMake if() 判真给用户态加了宏，但 make 收到原样字符串 TRUE/on 判假漏编 BPF 宏。
+  if (ENABLE_XDP_INGRESS)
+    set(BPF_MAKE_XDP_INGRESS 1)
+  else()
+    set(BPF_MAKE_XDP_INGRESS 0)
+  endif()
+
   if (USE_SYSTEM_LIBBPF_BPFTOOL)
     set(BPFTOOL bpftool)
   else()
@@ -156,7 +164,7 @@ if (NOT WIN32)
 
   add_custom_target(
     build_bpf
-    COMMAND ENABLE_XDP_INGRESS=${ENABLE_XDP_INGRESS} BPF_CPU_VERSION=${BPF_CPU_VERSION} $(MAKE) ${MAKE_NOSILENT_ARG} -C ${PROJECT_SOURCE_DIR}/bpf ${BPF_ARCH_PARAM} BPFTOOL=${BPFTOOL} V=1
+    COMMAND ENABLE_XDP_INGRESS=${BPF_MAKE_XDP_INGRESS} BPF_CPU_VERSION=${BPF_CPU_VERSION} $(MAKE) ${MAKE_NOSILENT_ARG} -C ${PROJECT_SOURCE_DIR}/bpf ${BPF_ARCH_PARAM} BPFTOOL=${BPFTOOL} V=1
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/bpf
     COMMENT "Building bpf"
   )

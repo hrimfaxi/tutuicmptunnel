@@ -19,7 +19,8 @@ ifneq ($(strip $(BPF_CPU_VERSION)),)
 BPF_CFLAGS += -mcpu=$(BPF_CPU_VERSION)
 endif
 BPF_CFLAGS += -I../common -I. -I../libbpf/src/root/usr/include
-ifeq ($(ENABLE_XDP_INGRESS),1)
+# 兼容直接 make 传 1 和 CMake 布尔变量传 ON（CMake option 开启时值为 ON 而非 1）
+ifneq ($(filter 1 ON,$(ENABLE_XDP_INGRESS)),)
 BPF_CFLAGS += -DENABLE_XDP_INGRESS=1
 endif
 

@@ -96,6 +96,22 @@ if grep -q -- "-DENABLE_XDP_INGRESS=1" "$tmp/bpf/tutuicmptunnel.skel.h"; then
   exit 1
 fi
 
+# 第 5 次：CMake option 风格 ENABLE_XDP_INGRESS=ON 必须等价于 1（触发 BPF 的 XDP 编译宏）
+mk ENABLE_XDP_INGRESS=ON
+[ "$(calls)" = "8" ] || { echo "expected rebuild for ENABLE_XDP_INGRESS=ON, calls=$(calls)" >&2; exit 1; }
+grep -q -- "-DENABLE_XDP_INGRESS=1" "$tmp/bpf/tutuicmptunnel.skel.h" || {
+  echo "ENABLE_XDP_INGRESS=ON did not enable XDP in BPF CFLAGS" >&2
+  exit 1
+}
+
+# 第 6 次：ENABLE_XDP_INGRESS=OFF 等价于 0，同样关闭宏并触发重编回 TC
+mk ENABLE_XDP_INGRESS=OFF
+[ "$(calls)" = "10" ] || { echo "expected rebuild for ENABLE_XDP_INGRESS=OFF, calls=$(calls)" >&2; exit 1; }
+if grep -q -- "-DENABLE_XDP_INGRESS=1" "$tmp/bpf/tutuicmptunnel.skel.h"; then
+  echo "ENABLE_XDP_INGRESS=OFF did not disable XDP in BPF CFLAGS" >&2
+  exit 1
+fi
+
 # make clean 应清理 stamp，清理后无残留
 make -s -C "$tmp/bpf" USE_BTF=0 clean
 [ ! -e "$tmp/bpf/.bpf-flags.stamp" ] || { echo "clean did not remove .bpf-flags.stamp" >&2; exit 1; }
