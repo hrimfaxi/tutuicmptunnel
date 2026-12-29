@@ -27,6 +27,9 @@ add_test(NAME systemd_units
 add_test(NAME find_sodium
   COMMAND ${CMAKE_COMMAND} -DREPO_ROOT=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tests/test_find_sodium.cmake)
 
+add_test(NAME bpf_flag_stamp
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_bpf_flag_stamp.sh ${CMAKE_SOURCE_DIR})
+
 if(TARGET tuctl_client)
   add_test(NAME client_script_too_large
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_client_script_limit.sh $<TARGET_FILE:tuctl_client>)

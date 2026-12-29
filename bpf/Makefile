@@ -53,18 +53,28 @@ endif
 # Complete dependencies
 TUTUICMPTUNNEL_DEPS := $(TUTUICMPTUNNEL_BASE_DEPS) $(TUTUICMPTUNNEL_BTF_DEPS)
 
-.PHONY: all clean check help update-deps
+# 编译参数 stamp：FLAGS 不变时保持 mtime 不变，FLAGS 改变时更新 mtime 触发 .bpf.o 重编，
+# 避免切换 ENABLE_XDP_INGRESS 等宏参数后误用旧参数编出的 .o / .skel.h。
+BPF_FLAGS_STAMP := .bpf-flags.stamp
+
+.PHONY: all clean check help update-deps FORCE
 .PRECIOUS: %.bpf.o %.debug.bpf.o
 .DEFAULT_GOAL := all
 
 all: $(BPF_SKELS) $(DEBUG_SKELS)
 
-%.bpf.o: %.bpf.c $(TUTUICMPTUNNEL_DEPS)
+FORCE:
+
+$(BPF_FLAGS_STAMP): FORCE
+	@printf '%s\n' '$(CLANG) $(BPF_CFLAGS)' > $@.tmp; \
+	if [ -f $@ ] && cmp -s $@.tmp $@; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
+
+%.bpf.o: %.bpf.c $(TUTUICMPTUNNEL_DEPS) $(BPF_FLAGS_STAMP)
 	$(Q)$(CLANG) $(BPF_CFLAGS) -c $< -o $*.tmp.bpf.o
 	$(Q)$(BPFTOOL) gen object $@ $*.tmp.bpf.o
 	@rm -f $*.tmp.bpf.o
 
-%.debug.bpf.o: %.bpf.c $(TUTUICMPTUNNEL_DEPS)
+%.debug.bpf.o: %.bpf.c $(TUTUICMPTUNNEL_DEPS) $(BPF_FLAGS_STAMP)
 	$(Q)$(CLANG) -g $(BPF_CFLAGS) -DBPF_DEBUG=1 -DDEBUG -c $< -o $*.debug.tmp.bpf.o
 	$(Q)$(BPFTOOL) gen object $@ $*.debug.tmp.bpf.o
 	@rm -f $*.debug.tmp.bpf.o
@@ -96,7 +106,7 @@ show-config:
 
 clean:
 	@echo "Cleaning up..."
-	$(Q)rm -f $(BPF_OBJS) $(BPF_SKELS) $(DEBUG_OBJS) $(DEBUG_SKELS)
+	$(Q)rm -f $(BPF_OBJS) $(BPF_SKELS) $(DEBUG_OBJS) $(DEBUG_SKELS) $(BPF_FLAGS_STAMP)
 ifeq ($(USE_BTF),1)
 	$(Q)rm -f vmlinux.h
 endif
