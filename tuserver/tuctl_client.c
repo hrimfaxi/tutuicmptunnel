@@ -140,7 +140,10 @@ err_cleanup:
 
 static void free_args(args_t *a) {
   free(a->script);
-  free(a->psk);
+  if (a->psk) {
+    tucrypto_memzero(a->psk, strlen(a->psk));
+    free(a->psk);
+  }
   free(a->server);
 }
 

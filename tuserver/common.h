@@ -55,7 +55,12 @@ int decrypt_and_validate_packet(uint8_t *pt_out, size_t pt_cap, unsigned long lo
                                 ssize_t pkt_len, struct replay_window *rwin, const char *psk,
                                 const struct sockaddr_storage *cli);
 
-void setup_pwhash_memlimit(void);
+/* TUTUICMPTUNNEL_PWHASH_MEMLIMIT 合法区间（字节）：下限 8 KiB（argon2 m_cost 硬下限），上限 256 MiB（默认 64 MiB） */
+#define PWHASH_MEMLIMIT_MIN ((size_t) 8192U)
+#define PWHASH_MEMLIMIT_MAX ((size_t)(256U * 1024U * 1024U))
+
+void   setup_pwhash_memlimit(void);
+size_t get_pwhash_memlimit(void);
 
 // 重放相关
 int  replay_window_init(struct replay_window *rw, uint32_t window, uint32_t max_size);

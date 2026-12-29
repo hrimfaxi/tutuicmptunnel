@@ -46,6 +46,10 @@ int psk2key(const char *psk, const uint8_t *salt, uint8_t *key) {
 #endif
 }
 
+size_t get_pwhash_memlimit(void) {
+  return pwhash_memlimit;
+}
+
 void setup_pwhash_memlimit(void) {
   uint32_t out = 0;
   char    *p   = getenv("TUTUICMPTUNNEL_PWHASH_MEMLIMIT");
@@ -53,8 +57,9 @@ void setup_pwhash_memlimit(void) {
   if (!p)
     return;
 
-  if (parse_u32(p, &out)) {
-    log_error("invalid pwhash memory limit value: %s", p);
+  if (parse_u32(p, &out) || out < PWHASH_MEMLIMIT_MIN || out > PWHASH_MEMLIMIT_MAX) {
+    log_error("invalid pwhash memory limit value: %s (valid range: %zu-%zu bytes)", p, (size_t) PWHASH_MEMLIMIT_MIN,
+              (size_t) PWHASH_MEMLIMIT_MAX);
     return;
   }
 

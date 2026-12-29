@@ -541,7 +541,10 @@ err_cleanup:
     replay_window_free(&rwin);
   if (sock != -1)
     close(sock);
-  free(psk);
+  if (psk) {
+    tucrypto_memzero(psk, strlen(psk));
+    free(psk);
+  }
   return err;
 }
 
