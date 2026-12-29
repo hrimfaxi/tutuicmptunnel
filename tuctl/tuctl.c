@@ -100,17 +100,51 @@ static int get_build_type_map(int fd, uint32_t *build_type) {
   return bpf_map_lookup_elem(fd, &key, build_type);
 }
 
+/* 校验内核 pinned config_map 的 value_size 与用户态一致，避免残留旧版本 map（如删过字段的旧 struct config）
+ * 导致 bpf_map_lookup_elem 按更大的 value_size 越界写栈（stack smashing），或 update 越界读栈。 */
+static int check_config_map_size(int fd) {
+  struct bpf_map_info info = {};
+  __u32               len  = sizeof(info);
+  int                 err;
+
+  err = bpf_obj_get_info_by_fd(fd, &info, &len);
+  if (err) {
+    log_error("Failed to query config_map info: %s", strerror(err < 0 ? -err : EIO));
+    return err < 0 ? err : -EIO;
+  }
+  if (info.value_size != sizeof(struct config)) {
+    log_error("BPF program version mismatch: pinned kernel maps belong to a different build "
+              "(config_map entry size is %u bytes, but this tuctl expects %zu bytes).\n"
+              "Reload the tunnel to recreate the maps with matching versions:\n"
+              "  sudo tuctl unload iface <IFACE>\n"
+              "  sudo tuctl load [load-options] iface <IFACE>\n"
+              "Note: this interrupts tunnel traffic briefly, and your server/client and peer settings "
+              "must be re-applied afterwards.",
+              info.value_size, sizeof(struct config));
+    return -EPROTO;
+  }
+  return 0;
+}
+
 static int set_config_map(int fd, const struct config *cfg) {
   uint32_t      key  = 0;
   struct config cur;
   struct config next = *cfg;
+  int           err;
+
+  err = check_config_map_size(fd);
+  if (err)
+    return err;
 
   /* 读-改-写：保留 BPF 侧累计的统计计数器。lookup 失败（如无旧值/非法 fd）时直接按原值写入，
    * 若 fd 非法后续 update 仍会失败并返回错误。 */
   if (bpf_map_lookup_elem(fd, &key, &cur) == 0)
     config_preserve_counters(&next, &cur);
 
-  return bpf_map_update_elem(fd, &key, &next, 0);
+  err = bpf_map_update_elem(fd, &key, &next, 0);
+  if (err)
+    log_error("Failed to update config_map: %s", strerror(err < 0 ? -err : EIO));
+  return err;
 }
 
 #ifndef DISABLE_BPF_TIMER
@@ -123,8 +157,14 @@ static int set_gc_switch_map(int fd, const struct gc_switch *gc) {
 
 static int get_config_map(int fd, struct config *cfg) {
   uint32_t key = 0;
+  int      err = check_config_map_size(fd);
 
-  return bpf_map_lookup_elem(fd, &key, cfg);
+  if (err)
+    return err;
+  err = bpf_map_lookup_elem(fd, &key, cfg);
+  if (err)
+    log_error("Failed to read config_map: %s", strerror(err < 0 ? -err : EIO));
+  return err;
 }
 
 static int set_egress_peer_map(int fd, const struct egress_peer_key *key, const struct egress_peer_value *value) {
@@ -317,7 +357,7 @@ int cmd_server(int argc, char **argv) {
     .session_max_age = session_max_age,
   };
 
-  try2(set_config_map(config_map_fd, &cfg), _("set_config_map: %s"), strret);
+  try2(set_config_map(config_map_fd, &cfg));
 #ifndef DISABLE_BPF_TIMER
   try2(gc_switch(true), _("gc_switch_on(true): %s"), strret);
   try2(run_gc_timer(), _("run_gc_timer: %s"), strret);
@@ -402,7 +442,7 @@ static int get_server_mode(bool *server) {
   int           err;
 
   config_map_fd = try2(bpf_obj_get(CONFIG_MAP_PATH), _("bpf_obj_get: %s: %s"), CONFIG_MAP_PATH, strret);
-  try2(get_config_map(config_map_fd, &cfg), _("get_config_map: %s"), strret);
+  try2(get_config_map(config_map_fd, &cfg));
 
   if (server)
     *server = cfg.is_server;
@@ -643,17 +683,17 @@ int cmd_client_del(int argc, char **argv) {
     }
   }
 
+  // 检查必要参数（先校验参数，再打开/查询任何 BPF map）
+  if (!address || !uid_set) {
+    log_error("UID and address must be specified.");
+    goto usage;
+  }
+
   try2(get_server_mode(&is_server));
   if (is_server) {
     log_error("You must be in client mode to delete peers.");
     err = -EINVAL;
     goto err_cleanup;
-  }
-
-  // 检查必要参数
-  if (!address || !uid_set) {
-    log_error("UID and address must be specified.");
-    goto usage;
   }
 
   try2(resolve_ip_addr(family, address, &in6));
@@ -1103,7 +1143,7 @@ int cmd_status(int argc, char **argv) {
   }
 
   struct config cfg = {};
-  try2(get_config_map(config_map_fd, &cfg), _("get_config_map: %s"), strret);
+  try2(get_config_map(config_map_fd, &cfg));
 
   {
     uint32_t build_type = 0;
@@ -1268,7 +1308,7 @@ int cmd_dump(int argc, char **argv) {
   }
 
   config_map_fd = try2(bpf_obj_get(CONFIG_MAP_PATH), "bpf_obj_get: %s: %s", CONFIG_MAP_PATH, strret);
-  try2(get_config_map(config_map_fd, &cfg), _("get_config_map: %s"), strret);
+  try2(get_config_map(config_map_fd, &cfg));
 
   {
     time_t now = time(NULL);
@@ -1872,7 +1912,7 @@ int cmd_reaper(int argc, char **argv) {
   __u64 now = get_monotonic_seconds();
 
   config_map_fd = try2(bpf_obj_get(CONFIG_MAP_PATH), "bpf_get_obj %s: %s", CONFIG_MAP_PATH, strret);
-  try2(get_config_map(config_map_fd, &cfg), _("get_config_map: %s"), strret);
+  try2(get_config_map(config_map_fd, &cfg));
   log_info("max allowed age: %u", cfg.session_max_age);
   session_map_fd = try2(bpf_obj_get(SESSION_MAP_PATH), _("bpf_obj_get: %s: %s"), SESSION_MAP_PATH, strret);
 
